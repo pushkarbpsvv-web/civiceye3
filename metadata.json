@@ -1,0 +1,11 @@
+{
+  "name": "CivicEye",
+  "description": "AI-powered civic hazard reporting platform for Indian cities to report potholes, damaged roads, exposed electrical wires, broken streetlights, and open manholes.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
