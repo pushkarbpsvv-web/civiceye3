@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated citizen profile stored per Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "role": {
+          "type": "string",
+          "enum": ["citizen"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "HazardReport": {
+      "title": "HazardReport",
+      "description": "Civic street hazard report pinned to the public map with Gemini Vision AI diagnosis.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "reporterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "pothole",
+            "damaged-road",
+            "exposed-wires",
+            "broken-streetlight",
+            "open-manhole",
+            "garbage",
+            "other"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Reported", "Under Inspection", "Repair Scheduled", "Resolved"]
+        },
+        "city": {
+          "type": "string",
+          "enum": ["Bengaluru", "Mumbai", "Delhi NCR", "Hyderabad", "Pune", "Chennai"]
+        },
+        "ward": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "streetAddress": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 220
+        },
+        "coordinatesLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 350000
+        },
+        "reportedAt": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "citizenNotes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "analysis": {
+          "type": "object",
+          "properties": {
+            "isHazardDetected": { "type": "boolean" },
+            "detectedCategory": { "type": "string" },
+            "hazardTitle": { "type": "string", "maxLength": 160 },
+            "severity": { "type": "string" },
+            "confidencePercent": { "type": "number" },
+            "summary": { "type": "string", "maxLength": 600 },
+            "physicalObservations": { "type": "array" },
+            "publicSafetyRisks": { "type": "array" },
+            "recommendedDepartment": { "type": "string", "maxLength": 200 },
+            "recommendedActionWindow": { "type": "string", "maxLength": 200 }
+          },
+          "required": [
+            "detectedCategory",
+            "severity",
+            "confidencePercent",
+            "summary",
+            "physicalObservations",
+            "publicSafetyRisks",
+            "recommendedDepartment",
+            "recommendedActionWindow"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "isPublic",
+        "reporterUid",
+        "reporterName",
+        "category",
+        "title",
+        "severity",
+        "status",
+        "city",
+        "ward",
+        "streetAddress",
+        "coordinatesLabel",
+        "lat",
+        "lng",
+        "imageUrl",
+        "reportedAt",
+        "citizenNotes",
+        "analysis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile isolated to the owning Firebase Auth user."
+    },
+    "/hazards/{hazardId}": {
+      "schema": { "$ref": "#/entities/HazardReport" },
+      "description": "Publicly queryable civic hazard reports created and maintained by verified signed-in citizens."
+    }
+  }
+}

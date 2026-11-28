@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import L from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
+import {
+  APILoadingStatus,
+  APIProvider,
+  AdvancedMarker,
+  InfoWindow,
+  Map,
+  Pin,
+  useAdvancedMarkerRef,
+  useApiLoadingStatus,
+  useMap,
+} from '@vis.gl/react-google-maps';
 import { FileText, MapPin, Plus, ShieldAlert } from 'lucide-react';
 import {
   CITY_MUNICIPAL_CORPS,
@@ -12,6 +21,7 @@ import {
 import type {
   HazardCategory,
   HazardReport,
+  HazardStatus,
   IndianCity,
   PageId,
   SeverityLevel,
@@ -22,82 +32,210 @@ import { SeverityBadge } from './SeverityBadge';
 interface HazardMapPageProps {
   hazards: HazardReport[];
   selectedHazardId: string | null;
+  currentUserUid?: string | null;
   onSelectHazard: (id: string) => void;
   onInspectHazard: (report: HazardReport, targetPage: 'analysis' | 'letter') => void;
+  onUpdateHazardStatus?: (hazardId: string, status: HazardStatus) => Promise<void> | void;
   onNavigate: (page: PageId) => void;
 }
 
 type SeverityGroupFilter = 'all' | 'high-risk' | 'lower-risk';
 
-const INDIA_OVERVIEW_CENTER: [number, number] = [21.1458, 79.0882];
+const INDIA_OVERVIEW_CENTER = { lat: 21.1458, lng: 79.0882 };
 const INDIA_OVERVIEW_ZOOM = 5;
+const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
 
-/**
- * Creates a clean color-coded SVG pin marker for React-Leaflet.
- * Red markers = High-severity hazards (critical / high) such as exposed wires or open manholes.
- * Yellow markers = Lower-severity issues (medium / low) such as localized potholes or streetlight faults.
- */
-function createColorCodedPinIcon(severity: SeverityLevel, isSelected: boolean): L.DivIcon {
+const STATUS_OPTIONS: HazardStatus[] = [
+  'Reported',
+  'Under Inspection',
+  'Repair Scheduled',
+  'Resolved',
+];
+
+function getPinPalette(severity: SeverityLevel) {
   const isHighRisk = severity === 'critical' || severity === 'high';
-  const fill = isHighRisk ? '#DC2626' : '#EAB308';
-  const stroke = isHighRisk ? '#7F1D1D' : '#854D0E';
-  const symbolColor = isHighRisk ? '#FFFFFF' : '#1E293B';
-  const symbolText = isHighRisk ? '!' : '•';
-  const size = isSelected ? 38 : 30;
-  const ring = isSelected
-    ? `box-shadow: 0 0 0 4px ${isHighRisk ? 'rgba(220,38,38,0.28)' : 'rgba(234,179,8,0.35)'};`
-    : '';
-
-  return L.divIcon({
-    className: 'civiceye-custom-pin',
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size],
-    popupAnchor: [0, -size + 4],
-    html: `
-      <div style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:9999px;${ring}">
-        <svg viewBox="0 0 32 32" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
-          <path d="M16 2C9.925 2 5 6.925 5 13c0 7.75 11 17 11 17s11-9.25 11-17c0-6.075-4.925-11-11-11z"
-                fill="${fill}" stroke="${stroke}" stroke-width="2" />
-          <circle cx="16" cy="13" r="6" fill="rgba(255,255,255,0.18)" />
-          <text x="16" y="16.5" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="800" fill="${symbolColor}">
-            ${symbolText}
-          </text>
-        </svg>
-      </div>
-    `,
-  });
+  return isHighRisk
+    ? {
+        background: '#DC2626',
+        borderColor: '#7F1D1D',
+        glyphColor: '#FFFFFF',
+        glyphText: '!',
+      }
+    : {
+        background: '#EAB308',
+        borderColor: '#854D0E',
+        glyphColor: '#1E293B',
+        glyphText: '•',
+      };
 }
 
-/**
- * Helper component inside MapContainer to smoothly fly the Leaflet camera
- * when the user switches city tabs or clicks a report from the list.
- */
-function MapViewportController({
+function MapCameraController({
   center,
   zoom,
 }: {
-  center: [number, number];
+  center: { lat: number; lng: number };
   zoom: number;
 }) {
   const map = useMap();
 
   useEffect(() => {
-    map.flyTo(center, zoom, { duration: 0.65 });
+    if (!map) return;
+    map.panTo(center);
+    map.setZoom(zoom);
   }, [map, center, zoom]);
 
   return null;
 }
 
+function HazardAdvancedMarker({
+  report,
+  isSelected,
+  isInfoOpen,
+  onSelect,
+  onCloseInfo,
+  onInspect,
+}: {
+  report: HazardReport;
+  isSelected: boolean;
+  isInfoOpen: boolean;
+  onSelect: () => void;
+  onCloseInfo: () => void;
+  onInspect: () => void;
+}) {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  const palette = getPinPalette(report.severity);
+
+  return (
+    <>
+      <AdvancedMarker
+        ref={markerRef}
+        position={{ lat: report.lat, lng: report.lng }}
+        onClick={onSelect}
+        title={`${report.title} (${SEVERITY_STYLES[report.severity].label})`}
+        zIndex={isSelected ? 50 : 10}
+      >
+        <Pin
+          background={palette.background}
+          borderColor={palette.borderColor}
+          glyphColor={palette.glyphColor}
+          glyphText={palette.glyphText}
+          scale={isSelected ? 1.25 : 1}
+        />
+      </AdvancedMarker>
+
+      {isInfoOpen && marker && (
+        <InfoWindow anchor={marker} maxWidth={260} onCloseClick={onCloseInfo}>
+          <div className="space-y-1.5 text-slate-900 pr-1">
+            <p className="text-[11px] font-mono text-slate-500 m-0">
+              {report.id} · {report.city}
+            </p>
+            <p className="font-semibold text-sm text-slate-900 m-0 leading-snug">
+              {report.title}
+            </p>
+            <p className="text-xs text-slate-600 m-0">{report.streetAddress}</p>
+            <div className="pt-1 flex items-center justify-between gap-2">
+              <span
+                className={`text-[11px] font-semibold ${
+                  report.severity === 'critical' || report.severity === 'high'
+                    ? 'text-red-700'
+                    : 'text-amber-700'
+                }`}
+              >
+                {SEVERITY_STYLES[report.severity].label} Severity
+              </span>
+              <button
+                type="button"
+                onClick={onInspect}
+                className="text-xs font-semibold text-orange-700 underline"
+              >
+                Details
+              </button>
+            </div>
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
+}
+
+function MapCanvasContent({
+  filteredHazards,
+  activeReport,
+  openInfoId,
+  mapViewport,
+  onSelectMarker,
+  onCloseInfo,
+  onInspectHazard,
+}: {
+  filteredHazards: HazardReport[];
+  activeReport: HazardReport | null;
+  openInfoId: string | null;
+  mapViewport: { center: { lat: number; lng: number }; zoom: number };
+  onSelectMarker: (id: string) => void;
+  onCloseInfo: () => void;
+  onInspectHazard: (report: HazardReport, targetPage: 'analysis' | 'letter') => void;
+}) {
+  const status = useApiLoadingStatus();
+
+  useEffect(() => {
+    if (status === APILoadingStatus.AUTH_FAILURE) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+  }, [status]);
+
+  if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-100 text-slate-700 space-y-2">
+        <MapPin className="w-6 h-6 text-slate-500" aria-hidden="true" />
+        <p className="text-sm font-semibold text-slate-900">
+          Google Maps could not be loaded right now
+        </p>
+        <p className="text-xs text-slate-600 max-w-sm">
+          You can still browse pinned hazard reports and inspect AI assessments from the panel on the right.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Map
+      mapId="DEMO_MAP_ID"
+      defaultCenter={INDIA_OVERVIEW_CENTER}
+      defaultZoom={INDIA_OVERVIEW_ZOOM}
+      gestureHandling="greedy"
+      internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+      style={{ width: '100%', height: '100%' }}
+    >
+      <MapCameraController center={mapViewport.center} zoom={mapViewport.zoom} />
+
+      {filteredHazards.map((report) => (
+        <HazardAdvancedMarker
+          key={report.id}
+          report={report}
+          isSelected={activeReport?.id === report.id}
+          isInfoOpen={openInfoId === report.id}
+          onSelect={() => onSelectMarker(report.id)}
+          onCloseInfo={onCloseInfo}
+          onInspect={() => onInspectHazard(report, 'analysis')}
+        />
+      ))}
+    </Map>
+  );
+}
+
 export function HazardMapPage({
   hazards,
   selectedHazardId,
+  currentUserUid,
   onSelectHazard,
   onInspectHazard,
+  onUpdateHazardStatus,
   onNavigate,
 }: HazardMapPageProps) {
   const [cityFilter, setCityFilter] = useState<IndianCity | 'All'>('All');
   const [severityFilter, setSeverityFilter] = useState<SeverityGroupFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<HazardCategory | 'all'>('all');
+  const [openInfoId, setOpenInfoId] = useState<string | null>(selectedHazardId);
 
   const filteredHazards = useMemo(() => {
     return hazards.filter((item) => {
@@ -121,16 +259,16 @@ export function HazardMapPage({
     );
   }, [filteredHazards, selectedHazardId]);
 
-  const mapViewport = useMemo<{ center: [number, number]; zoom: number }>(() => {
+  const mapViewport = useMemo<{ center: { lat: number; lng: number }; zoom: number }>(() => {
     if (selectedHazardId) {
       const selected = filteredHazards.find((h) => h.id === selectedHazardId);
       if (selected) {
-        return { center: [selected.lat, selected.lng], zoom: 13 };
+        return { center: { lat: selected.lat, lng: selected.lng }, zoom: 14 };
       }
     }
     if (cityFilter !== 'All') {
       const cityInfo = CITY_MUNICIPAL_CORPS[cityFilter];
-      return { center: [cityInfo.lat, cityInfo.lng], zoom: cityInfo.zoom };
+      return { center: { lat: cityInfo.lat, lng: cityInfo.lng }, zoom: cityInfo.zoom };
     }
     return { center: INDIA_OVERVIEW_CENTER, zoom: INDIA_OVERVIEW_ZOOM };
   }, [cityFilter, selectedHazardId, filteredHazards]);
@@ -139,6 +277,14 @@ export function HazardMapPage({
     (h) => h.severity === 'critical' || h.severity === 'high'
   ).length;
   const lowerRiskCount = filteredHazards.length - highRiskCount;
+
+  const handleSelectMarker = (id: string) => {
+    onSelectHazard(id);
+    setOpenInfoId(id);
+  };
+
+  const isOwnerOfActive =
+    Boolean(activeReport && currentUserUid && activeReport.reporterUid === currentUserUid);
 
   return (
     <div className="space-y-6 pb-10">
@@ -149,7 +295,7 @@ export function HazardMapPage({
             Public Hazard Map
           </h1>
           <p className="text-sm text-slate-600">
-            Interactive street map of reported hazards across Indian cities. Tap any pin to inspect
+            Interactive Google Map of reported hazards across Indian cities. Tap any pin to inspect
             severity and municipal routing.
           </p>
         </div>
@@ -279,67 +425,37 @@ export function HazardMapPage({
 
       {/* Main Map + Inspector Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* React-Leaflet Interactive Map */}
+        {/* Google Maps Platform Interactive Map */}
         <section className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden isolate relative z-0">
           <div className="h-[420px] sm:h-[500px] lg:h-[560px] w-full bg-slate-100">
-            <MapContainer
-              center={mapViewport.center}
-              zoom={mapViewport.zoom}
-              scrollWheelZoom={true}
-              className="w-full h-full z-0"
-            >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-              <MapViewportController center={mapViewport.center} zoom={mapViewport.zoom} />
-
-              {filteredHazards.map((report) => {
-                const isSelected = activeReport?.id === report.id;
-                const icon = createColorCodedPinIcon(report.severity, isSelected);
-
-                return (
-                  <Marker
-                    key={report.id}
-                    position={[report.lat, report.lng]}
-                    icon={icon}
-                    eventHandlers={{
-                      click: () => onSelectHazard(report.id),
-                    }}
-                  >
-                    <Popup>
-                      <div className="space-y-1.5 min-w-[200px]">
-                        <p className="text-[11px] font-mono text-slate-500 m-0">
-                          {report.id} · {report.city}
-                        </p>
-                        <p className="font-semibold text-sm text-slate-900 m-0 leading-snug">
-                          {report.title}
-                        </p>
-                        <p className="text-xs text-slate-600 m-0">{report.streetAddress}</p>
-                        <div className="pt-1 flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[11px] font-semibold ${
-                              report.severity === 'critical' || report.severity === 'high'
-                                ? 'text-red-700'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            {SEVERITY_STYLES[report.severity].label} Severity
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onInspectHazard(report, 'analysis')}
-                            className="text-xs font-semibold text-orange-700 underline"
-                          >
-                            Details
-                          </button>
-                        </div>
-                      </div>
-                    </Popup>
-                  </Marker>
-                );
-              })}
-            </MapContainer>
+            {GOOGLE_MAPS_API_KEY ? (
+              <APIProvider
+                apiKey={GOOGLE_MAPS_API_KEY}
+                libraries={['marker']}
+                language="en"
+                region="IN"
+              >
+                <MapCanvasContent
+                  filteredHazards={filteredHazards}
+                  activeReport={activeReport}
+                  openInfoId={openInfoId}
+                  mapViewport={mapViewport}
+                  onSelectMarker={handleSelectMarker}
+                  onCloseInfo={() => setOpenInfoId(null)}
+                  onInspectHazard={onInspectHazard}
+                />
+              </APIProvider>
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-100 text-slate-700 space-y-2">
+                <MapPin className="w-6 h-6 text-slate-500" aria-hidden="true" />
+                <p className="text-sm font-semibold text-slate-900">
+                  Google Maps API key unavailable
+                </p>
+                <p className="text-xs text-slate-600 max-w-sm">
+                  Use the report list on the right to review hazard coordinates, AI assessments, and complaint letters.
+                </p>
+              </div>
+            )}
           </div>
         </section>
 
@@ -379,11 +495,37 @@ export function HazardMapPage({
                   <p>{activeReport.analysis.summary}</p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <p className="text-slate-500">Assigned Department</p>
-                  <p className="font-semibold text-slate-900 mt-0.5">
-                    {activeReport.analysis.recommendedDepartment}
-                  </p>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                  <div>
+                    <p className="text-slate-500">Assigned Department</p>
+                    <p className="font-semibold text-slate-900 mt-0.5">
+                      {activeReport.analysis.recommendedDepartment}
+                    </p>
+                  </div>
+                  <div className="pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Status</span>
+                    {isOwnerOfActive && onUpdateHazardStatus && activeReport.status !== 'Resolved' ? (
+                      <select
+                        aria-label="Update hazard repair status"
+                        value={activeReport.status}
+                        onChange={(e) =>
+                          void onUpdateHazardStatus(
+                            activeReport.id,
+                            e.target.value as HazardStatus
+                          )
+                        }
+                        className="px-2 py-1 text-xs font-semibold bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-600"
+                      >
+                        {STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="font-semibold text-slate-800">{activeReport.status}</span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -431,7 +573,7 @@ export function HazardMapPage({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onSelectHazard(item.id)}
+                    onClick={() => handleSelectMarker(item.id)}
                     className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors min-h-[56px] ${
                       isSelected ? 'bg-orange-50' : 'hover:bg-slate-50'
                     }`}

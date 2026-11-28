@@ -1,5 +1,9 @@
 import { ArrowRight, Camera, FileText, MapPin, ShieldAlert } from 'lucide-react';
-import { HAZARD_CATEGORIES, SEVERITY_STYLES, getCategoryLabel } from '../data/sampleHazards';
+import {
+  FEATURED_PHOTO_CATEGORIES,
+  SEVERITY_STYLES,
+  getCategoryLabel,
+} from '../data/sampleHazards';
 import type { HazardCategory, HazardReport, PageId } from '../types/hazard';
 import { HazardPhoto } from './HazardPhoto';
 import { SeverityBadge } from './SeverityBadge';
@@ -36,8 +40,8 @@ export function HomePage({
             </h1>
             <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
               CivicEye helps citizens photograph potholes, broken streetlights, open manholes,
-              damaged roads, and exposed electrical wires—turning street photos into severity
-              assessments, municipal complaint letters, and public map pins.
+              damaged roads, garbage dumps, and exposed electrical wires—turning street photos
+              into AI severity assessments, municipal complaint letters, and public map pins.
             </p>
           </div>
 
@@ -204,13 +208,13 @@ export function HomePage({
               Select a hazard to report
             </h2>
             <p className="text-sm text-slate-600 mt-1">
-              Tap any category below to pre-fill a new civic report.
+              Tap any category below to pre-fill a new civic report, or upload any photo for AI auto-detection.
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {HAZARD_CATEGORIES.map((category) => (
+          {FEATURED_PHOTO_CATEGORIES.map((category) => (
             <button
               key={category.id}
               type="button"

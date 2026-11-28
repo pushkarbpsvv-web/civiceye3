@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Cloud,
   Copy,
   Download,
   Edit3,
+  Loader2,
+  LogIn,
   MapPin,
   Printer,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import {
   CITY_MUNICIPAL_CORPS,
   generateComplaintLetterText,
@@ -19,23 +23,39 @@ import { SeverityBadge } from './SeverityBadge';
 interface ComplaintLetterPageProps {
   report: HazardReport;
   isAlreadyPinned: boolean;
-  onPinToMap: (report: HazardReport, reporterName: string) => void;
+  user: User | null;
+  onSignIn: () => void;
+  onPinToMap: (report: HazardReport, reporterName: string) => Promise<void>;
   onNavigate: (page: PageId) => void;
 }
 
 export function ComplaintLetterPage({
   report,
   isAlreadyPinned,
+  user,
+  onSignIn,
   onPinToMap,
   onNavigate,
 }: ComplaintLetterPageProps) {
-  const [citizenName, setCitizenName] = useState(report.reporterName || 'Aarav Sharma');
+  const defaultName = report.reporterName && report.reporterName !== 'Concerned Citizen'
+    ? report.reporterName
+    : user?.displayName || 'Aarav Sharma';
+
+  const [citizenName, setCitizenName] = useState(defaultName);
   const [citizenPhone, setCitizenPhone] = useState('+91 98XXX XXXXX');
   const [isEditingText, setIsEditingText] = useState(false);
   const [customLetterText, setCustomLetterText] = useState(() =>
-    generateComplaintLetterText(report, report.reporterName || 'Aarav Sharma', '+91 98XXX XXXXX')
+    generateComplaintLetterText(report, defaultName, '+91 98XXX XXXXX')
   );
   const [copied, setCopied] = useState(false);
+  const [isPinning, setIsPinning] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.displayName && citizenName === 'Aarav Sharma') {
+      setCitizenName(user.displayName);
+    }
+  }, [user, citizenName]);
 
   // Keep auto-generated letter synced unless the user switched to manual edit mode
   useEffect(() => {
@@ -66,9 +86,19 @@ export function ComplaintLetterPage({
     URL.revokeObjectURL(url);
   };
 
-  const handlePinAndOpenMap = () => {
-    onPinToMap(report, citizenName);
-    onNavigate('map');
+  const handlePinAndOpenMap = async () => {
+    setPinError(null);
+    setIsPinning(true);
+    try {
+      await onPinToMap(report, citizenName);
+      onNavigate('map');
+    } catch (err) {
+      setPinError(
+        err instanceof Error ? err.message : 'Unable to save report pin. Please try again.'
+      );
+    } finally {
+      setIsPinning(false);
+    }
   };
 
   const cityCorp = CITY_MUNICIPAL_CORPS[report.city];
@@ -142,13 +172,48 @@ export function ComplaintLetterPage({
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            {user ? (
+              <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Signed in as {user.displayName || user.email} — pins save to cloud</span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs text-slate-600">
+                <p>Sign in with Google to save this hazard pin permanently to the shared city database.</p>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5"
+                >
+                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sign in with Google</span>
+                </button>
+              </div>
+            )}
+
+            {pinError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+                {pinError}
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={handlePinAndOpenMap}
-              className="w-full min-h-[48px] px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+              disabled={isPinning}
+              onClick={() => void handlePinAndOpenMap()}
+              className="w-full min-h-[48px] px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
             >
-              <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{isAlreadyPinned ? 'View on Public Hazard Map' : 'Pin Report & Open Map'}</span>
+              {isPinning ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                  <span>Saving Hazard Pin...</span>
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{isAlreadyPinned ? 'View on Public Hazard Map' : 'Pin Report & Open Map'}</span>
+                </>
+              )}
             </button>
 
             <div className="grid grid-cols-2 gap-2.5">

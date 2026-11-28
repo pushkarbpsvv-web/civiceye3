@@ -1,9 +1,7 @@
 import type {
-  AIAnalysisResult,
   HazardCategory,
   HazardReport,
   IndianCity,
-  ReportDraft,
   SeverityLevel,
 } from '../types/hazard';
 
@@ -57,7 +55,25 @@ export const HAZARD_CATEGORIES: CategoryInfo[] = [
     sampleImage: '/src/assets/images/hazard_damaged_road_1795870358881.jpg',
     defaultDepartmentSuffix: 'Arterial Road Works Department',
   },
+  {
+    id: 'garbage',
+    label: 'Garbage Dump',
+    shortLabel: 'Garbage',
+    description: 'Illegal roadside waste piles, overflowing bins, or uncollected garbage.',
+    sampleImage: '',
+    defaultDepartmentSuffix: 'Solid Waste Management & Sanitation Wing',
+  },
+  {
+    id: 'other',
+    label: 'Other Civic Hazard',
+    shortLabel: 'Other',
+    description: 'Waterlogging, fallen branches, broken footpaths, or other street hazards.',
+    sampleImage: '',
+    defaultDepartmentSuffix: 'Ward Engineering & Public Works Cell',
+  },
 ];
+
+export const FEATURED_PHOTO_CATEGORIES = HAZARD_CATEGORIES.filter((c) => Boolean(c.sampleImage));
 
 export const INDIAN_CITIES: IndianCity[] = [
   'Bengaluru',
@@ -219,6 +235,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Ananya Rao',
     citizenNotes: 'Cover slab has collapsed completely into the pit right beside the pedestrian curb.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'open-manhole',
       severity: 'critical',
       confidencePercent: 96,
@@ -255,6 +272,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Rohan Deshmukh',
     citizenNotes: 'Rusted feeder box door is forced open and tangled cables hang at shoulder height.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'exposed-wires',
       severity: 'high',
       confidencePercent: 94,
@@ -291,6 +309,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Vikramjit Singh',
     citizenNotes: 'Rainwater hides the depth of this pothole on the slow service lane.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'pothole',
       severity: 'medium',
       confidencePercent: 93,
@@ -327,6 +346,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Meera Reddy',
     citizenNotes: 'Lamp head is damaged and street corner stays dim after 6:30 PM.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'broken-streetlight',
       severity: 'low',
       confidencePercent: 91,
@@ -362,6 +382,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Siddharth Kulkarni',
     citizenNotes: 'Trench dug for utility work was never resurfaced; debris spills onto main road.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'damaged-road',
       severity: 'high',
       confidencePercent: 92,
@@ -398,6 +419,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Karthik Nair',
     citizenNotes: 'Open junction panel right behind the bus waiting bench.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'exposed-wires',
       severity: 'critical',
       confidencePercent: 95,
@@ -432,6 +454,7 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     reporterName: 'Priya Menon',
     citizenNotes: 'Multiple small potholes slowing morning market traffic.',
     analysis: {
+      isHazardDetected: true,
       detectedCategory: 'pothole',
       severity: 'medium',
       confidencePercent: 89,
@@ -450,124 +473,6 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
     },
   },
 ];
-
-/**
- * Simulates deterministic AI hazard analysis on the frontend when a user submits a photo.
- * Designed so beginner developers can easily swap this function with a real Gemini API call later.
- */
-export function buildSimulatedAIAnalysis(draft: ReportDraft): AIAnalysisResult {
-  const fileHint = `${draft.imageName} ${draft.citizenNotes}`.toLowerCase();
-
-  let detectedCategory: HazardCategory;
-  if (draft.selectedCategory !== 'auto') {
-    detectedCategory = draft.selectedCategory;
-  } else if (fileHint.includes('manhole') || fileHint.includes('drain') || fileHint.includes('cover')) {
-    detectedCategory = 'open-manhole';
-  } else if (fileHint.includes('wire') || fileHint.includes('electric') || fileHint.includes('cable') || fileHint.includes('shock')) {
-    detectedCategory = 'exposed-wires';
-  } else if (fileHint.includes('light') || fileHint.includes('lamp') || fileHint.includes('pole') || fileHint.includes('dark')) {
-    detectedCategory = 'broken-streetlight';
-  } else if (fileHint.includes('road') || fileHint.includes('crack') || fileHint.includes('debris') || fileHint.includes('shoulder')) {
-    detectedCategory = 'damaged-road';
-  } else {
-    detectedCategory = 'pothole';
-  }
-
-  const department = getRecommendedDepartment(draft.city, detectedCategory);
-
-  const templates: Record<HazardCategory, Omit<AIAnalysisResult, 'detectedCategory' | 'recommendedDepartment'>> = {
-    'open-manhole': {
-      severity: 'critical',
-      confidencePercent: 95,
-      summary:
-        'Uncovered urban drainage manhole detected adjacent to pedestrian/traffic movement with no protective barrier.',
-      physicalObservations: [
-        'Missing or fractured cover exposing open vertical shaft',
-        'Uneven concrete rim at surface grade',
-        'No reflective warning signage or safety barricade detected',
-      ],
-      publicSafetyRisks: [
-        'Immediate fall and injury risk to pedestrians, children, and senior citizens',
-        'High danger during monsoon waterlogging when opening is hidden',
-        'Severe wheel-trap risk for cyclists and two-wheelers',
-      ],
-      recommendedActionWindow: 'Emergency barricading within 4 hours; cover installation within 24 hours',
-    },
-    'exposed-wires': {
-      severity: 'high',
-      confidencePercent: 94,
-      summary:
-        'Exposed electrical cabling and unsealed distribution hardware detected within public reach height.',
-      physicalObservations: [
-        'Uninsulated or hanging conductors protruding from utility pole/box',
-        'Damaged or open protective junction enclosure',
-        'Proximity to active sidewalk and street-level commuter traffic',
-      ],
-      publicSafetyRisks: [
-        'Life-threatening electrocution hazard upon accidental contact',
-        'Heightened short-circuit and fire risk during damp or rainy weather',
-        'Risk of snagging by tall vehicles or delivery carts',
-      ],
-      recommendedActionWindow: 'Urgent line isolation and insulation sealing within 3 hours',
-    },
-    pothole: {
-      severity: 'medium',
-      confidencePercent: 92,
-      summary:
-        'Surface cavity detected on asphalt carriageway impacting smooth two-wheeler and auto-rickshaw movement.',
-      physicalObservations: [
-        'Localized pavement failure exposing sub-base aggregate',
-        'Water retention or loose gravel surrounding rim',
-        'Located inside primary left-side commuter lane',
-      ],
-      publicSafetyRisks: [
-        'Risk of two-wheeler jolts or sudden steering swerves',
-        'Localized braking bottlenecks during peak traffic',
-        'Undercarriage and tire wear to public and private vehicles',
-      ],
-      recommendedActionWindow: 'Cold-mix patching and edge sealing within 3–5 days',
-    },
-    'damaged-road': {
-      severity: 'high',
-      confidencePercent: 90,
-      summary:
-        'Extensive carriageway shoulder collapse and fragmented road surface obstructing safe lane passage.',
-      physicalObservations: [
-        'Sunken or sheared asphalt layer with steep vertical edge',
-        'Scattered concrete rubble and uncompacted gravel debris',
-        'Insufficient traffic channelization around damaged stretch',
-      ],
-      publicSafetyRisks: [
-        'Severe traction loss for motorcycles and bicycles on loose debris',
-        'Pedestrians forced onto live vehicle lanes to bypass rubble',
-        'Rapid edge erosion during rain or heavy bus movement',
-      ],
-      recommendedActionWindow: 'Debris removal within 24 hours; structural resurfacing within 72 hours',
-    },
-    'broken-streetlight': {
-      severity: 'low',
-      confidencePercent: 89,
-      summary:
-        'Compromised municipal streetlight fixture / leaning pole creating dark spots and overhead mechanical risk.',
-      physicalObservations: [
-        'Tilted pole alignment or shattered luminaire glass/housing',
-        'Non-functional illumination along pedestrian stretch',
-        'Exposed fixture bracket subject to wind vibration',
-      ],
-      publicSafetyRisks: [
-        'Reduced nighttime visibility at pedestrian crossings and bus stops',
-        'Minor overhead debris risk from damaged lamp head',
-      ],
-      recommendedActionWindow: 'Secure dangling components and restore lighting during ward maintenance cycle',
-    },
-  };
-
-  return {
-    detectedCategory,
-    recommendedDepartment: department,
-    ...templates[detectedCategory],
-  };
-}
 
 /**
  * Formats a formal municipal complaint letter tailored to Indian civic authorities.

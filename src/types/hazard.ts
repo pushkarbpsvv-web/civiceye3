@@ -3,14 +3,16 @@
  * Keeping all shared data models in one file makes the app easy to understand and extend.
  */
 
-export type PageId = 'home' | 'report' | 'analysis' | 'letter' | 'map';
+export type PageId = 'home' | 'report' | 'analysis' | 'letter' | 'map' | 'scene3d';
 
 export type HazardCategory =
   | 'pothole'
   | 'damaged-road'
   | 'exposed-wires'
   | 'broken-streetlight'
-  | 'open-manhole';
+  | 'open-manhole'
+  | 'garbage'
+  | 'other';
 
 export type SeverityLevel = 'critical' | 'high' | 'medium' | 'low';
 
@@ -25,7 +27,9 @@ export type IndianCity =
   | 'Chennai';
 
 export interface AIAnalysisResult {
+  isHazardDetected?: boolean;
   detectedCategory: HazardCategory;
+  hazardTitle?: string;
   severity: SeverityLevel;
   confidencePercent: number;
   summary: string;
@@ -45,12 +49,14 @@ export interface HazardReport {
   ward: string;
   streetAddress: string;
   coordinatesLabel: string;
-  /** Real latitude & longitude for plotting pins on React-Leaflet map */
+  /** Real latitude & longitude for plotting pins on Google Maps */
   lat: number;
   lng: number;
   imageUrl: string;
   reportedAt: string;
   reporterName: string;
+  reporterUid?: string;
+  isPublic?: boolean;
   citizenNotes: string;
   analysis: AIAnalysisResult;
 }
@@ -64,4 +70,29 @@ export interface ReportDraft {
   streetAddress: string;
   coordinatesLabel: string;
   citizenNotes: string;
+}
+
+export interface SearchGroundingSource {
+  title: string;
+  uri: string;
+}
+
+export interface SearchGroundingResponse {
+  summaryMarkdown: string;
+  sources: SearchGroundingSource[];
+  isFallback?: boolean;
+  notice?: string;
+}
+
+export interface MapsGroundingPlaceLink {
+  title: string;
+  uri: string;
+  reviewSnippets: string[];
+}
+
+export interface MapsGroundingResponse {
+  summaryMarkdown: string;
+  places: MapsGroundingPlaceLink[];
+  isFallback?: boolean;
+  notice?: string;
 }

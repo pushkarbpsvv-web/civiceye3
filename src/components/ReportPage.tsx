@@ -3,14 +3,15 @@ import {
   AlertCircle,
   Camera,
   Check,
+  Loader2,
   LocateFixed,
-  RefreshCw,
   ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
 import {
   CITY_MUNICIPAL_CORPS,
+  FEATURED_PHOTO_CATEGORIES,
   HAZARD_CATEGORIES,
   INDIAN_CITIES,
 } from '../data/sampleHazards';
@@ -20,7 +21,46 @@ import { HazardPhoto } from './HazardPhoto';
 interface ReportPageProps {
   draft: ReportDraft;
   onUpdateDraft: (updater: (prev: ReportDraft) => ReportDraft) => void;
-  onRunAnalysis: () => void;
+  onRunAnalysis: () => Promise<void>;
+}
+
+/**
+ * Downscales large phone camera uploads cleanly to <=1440px JPEG
+ * so Gemini Vision receives crisp imagery with fast upload times.
+ */
+function resizeImageFileToDataUrl(file: File, maxDimension = 1440): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Unexpected file read result.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(reader.result as string);
+      img.onload = () => {
+        const { width, height } = img;
+        if (width <= maxDimension && height <= maxDimension && file.size < 2 * 1024 * 1024) {
+          resolve(reader.result as string);
+          return;
+        }
+        const scale = Math.min(1, maxDimension / Math.max(width, height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(reader.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPageProps) {
@@ -32,9 +72,27 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [geoStatus, setGeoStatus] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState(0);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Clean up camera stream when closing camera or leaving page
+  useEffect(() => {
+    if (!isAnalyzing) {
+      setAnalysisProgress(0);
+      return;
+    }
+
+    setAnalysisProgress(18);
+    const t1 = window.setTimeout(() => setAnalysisProgress(52), 650);
+    const t2 = window.setTimeout(() => setAnalysisProgress(78), 1700);
+    const t3 = window.setTimeout(() => setAnalysisProgress(92), 3400);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [isAnalyzing]);
+
   const stopCamera = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -51,7 +109,6 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     };
   }, []);
 
-  // Attach active MediaStream to the video element once rendered
   useEffect(() => {
     if (cameraActive && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
@@ -92,32 +149,35 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     if (!ctx) return;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
     onUpdateDraft((prev) => ({
       ...prev,
       imageUrl: dataUrl,
       imageName: `camera_capture_${Date.now()}.jpg`,
+      selectedCategory: 'auto',
     }));
     setValidationError(null);
     stopCamera();
   };
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUpdateDraft((prev) => ({
-          ...prev,
-          imageUrl: reader.result as string,
-          imageName: file.name,
-        }));
-        setValidationError(null);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file);
+      onUpdateDraft((prev) => ({
+        ...prev,
+        imageUrl: dataUrl,
+        imageName: file.name,
+        selectedCategory: 'auto',
+      }));
+      setValidationError(null);
+    } catch (err) {
+      setValidationError(
+        err instanceof Error ? err.message : 'Unable to load the selected image.'
+      );
+    }
   };
 
   const handleCityChange = (city: IndianCity) => {
@@ -159,7 +219,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     );
   };
 
-  const handleSubmitForAnalysis = (event: React.FormEvent) => {
+  const handleSubmitForAnalysis = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft.imageUrl) {
       setValidationError('Please capture a photo, upload an image, or pick a sample street photo.');
@@ -172,10 +232,17 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
 
     setValidationError(null);
     setIsAnalyzing(true);
-    setTimeout(() => {
+    try {
+      await onRunAnalysis();
+    } catch (err) {
+      setValidationError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to reach Gemini Vision AI. Please try again.'
+      );
+    } finally {
       setIsAnalyzing(false);
-      onRunAnalysis();
-    }, 650);
+    }
   };
 
   return (
@@ -186,8 +253,9 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
           Report a Civic Hazard
         </h1>
         <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
-          Capture a street photo or upload an image. CivicEye will classify the hazard,
-          assign severity, and draft a formal ward complaint letter.
+          Upload any street photo or take one with your camera. Gemini Vision AI inspects the image
+          to identify potholes, exposed wires, garbage dumps, broken streetlights, or open
+          manholes and determines severity.
         </p>
       </div>
 
@@ -328,7 +396,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
               Quick test: choose a sample Indian street photo
             </p>
             <div className="grid grid-cols-5 gap-2">
-              {HAZARD_CATEGORIES.map((cat) => {
+              {FEATURED_PHOTO_CATEGORIES.map((cat) => {
                 const isSelected = draft.imageUrl === cat.sampleImage;
                 return (
                   <button
@@ -340,11 +408,11 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                         ...prev,
                         imageUrl: cat.sampleImage,
                         imageName: `${cat.id}_sample.jpg`,
-                        selectedCategory: cat.id,
+                        selectedCategory: 'auto',
                       }));
                       setValidationError(null);
                     }}
-                    title={`Use sample ${cat.label} photo`}
+                    title={`Test AI Vision on sample ${cat.label} photo`}
                     className={`relative rounded-lg overflow-hidden aspect-square border-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
                       isSelected ? 'border-orange-600' : 'border-slate-200 hover:border-slate-400'
                     }`}
@@ -375,7 +443,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
           {/* Hazard Type Selector */}
           <div className="space-y-2">
             <label className="block text-sm font-medium text-slate-800">
-              Hazard Category
+              Hazard Category (or leave on Auto-Detect)
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -389,7 +457,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                 }`}
               >
-                Auto-Detect (AI)
+                Auto-Detect (Gemini AI)
               </button>
               {HAZARD_CATEGORIES.map((cat) => {
                 const active = draft.selectedCategory === cat.id;
@@ -515,21 +583,73 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
           </div>
 
           {validationError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+            >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
               <span>{validationError}</span>
+            </div>
+          )}
+
+          {isAnalyzing && (
+            <div
+              aria-live="polite"
+              className="p-4 rounded-xl bg-orange-50 border border-orange-200 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-orange-950">
+                  <Loader2 className="w-4 h-4 animate-spin text-orange-600 shrink-0" aria-hidden="true" />
+                  <span>
+                    {analysisProgress < 45
+                      ? 'Uploading street photograph...'
+                      : analysisProgress < 75
+                        ? 'Inspecting hazard & severity with Gemini Vision AI...'
+                        : 'Preparing municipal department routing...'}
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-semibold text-orange-800 tabular-nums">
+                  {analysisProgress}%
+                </span>
+              </div>
+
+              <div
+                role="progressbar"
+                aria-label="AI hazard analysis progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={analysisProgress}
+                className="w-full h-2.5 bg-orange-100 rounded-full overflow-hidden"
+              >
+                <div
+                  className="h-full bg-orange-600 rounded-full transition-all duration-500 ease-out"
+                  style={{ width: `${analysisProgress}%` }}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-[11px] font-medium">
+                <span className={analysisProgress >= 18 ? 'text-orange-900' : 'text-slate-400'}>
+                  1. Image Upload
+                </span>
+                <span className={analysisProgress >= 52 ? 'text-orange-900' : 'text-slate-400'}>
+                  2. AI Vision Triage
+                </span>
+                <span className={analysisProgress >= 78 ? 'text-orange-900' : 'text-slate-400'}>
+                  3. Ward Routing
+                </span>
+              </div>
             </div>
           )}
 
           <button
             type="submit"
             disabled={isAnalyzing}
-            className="w-full min-h-[48px] px-6 py-3 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 text-white font-semibold text-sm sm:text-base rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[48px] px-6 py-3 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 disabled:cursor-not-allowed text-white font-semibold text-sm sm:text-base rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
           >
             {isAnalyzing ? (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
-                <span>Analyzing Hazard Photo...</span>
+                <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                <span>Analyzing Report...</span>
               </>
             ) : (
               <>

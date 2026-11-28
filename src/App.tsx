@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AnalysisPage } from './components/AnalysisPage';
 import { ComplaintLetterPage } from './components/ComplaintLetterPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Hazard3DPage } from './components/Hazard3DPage';
 import { HazardMapPage } from './components/HazardMapPage';
 import { HomePage } from './components/HomePage';
 import { Navbar } from './components/Navbar';
@@ -8,12 +11,20 @@ import { ReportPage } from './components/ReportPage';
 import {
   CITY_MUNICIPAL_CORPS,
   SAMPLE_HAZARDS,
-  buildSimulatedAIAnalysis,
   getCategoryLabel,
 } from './data/sampleHazards';
+import { auth, googleAuthProvider } from './lib/firebase';
+import {
+  ensureUserProfile,
+  saveHazardToFirestore,
+  subscribeToPublicHazards,
+  updateHazardStatusInFirestore,
+} from './lib/hazardsStore';
 import type {
+  AIAnalysisResult,
   HazardCategory,
   HazardReport,
+  HazardStatus,
   PageId,
   ReportDraft,
 } from './types/hazard';
@@ -26,7 +37,7 @@ const INITIAL_DRAFT: ReportDraft = {
   ward: CITY_MUNICIPAL_CORPS.Bengaluru.defaultWard,
   streetAddress: '100 Feet Road near Indiranagar 12th Main',
   coordinatesLabel: CITY_MUNICIPAL_CORPS.Bengaluru.sampleCoords,
-  citizenNotes: 'Deep waterlogged pothole on the left lane slowing morning two-wheelers.',
+  citizenNotes: '',
 };
 
 function parseCoordinatesOrCityCenter(
@@ -42,45 +53,124 @@ function parseCoordinatesOrCityCenter(
       return { lat, lng };
     }
   }
-  // Slight offset so new sample pins do not stack directly on top of the city center marker
-  const jitterLat = ((Math.random() - 0.5) * 0.025);
-  const jitterLng = ((Math.random() - 0.5) * 0.025);
+  const jitterLat = (Math.random() - 0.5) * 0.025;
+  const jitterLng = (Math.random() - 0.5) * 0.025;
   return {
     lat: Number((fallbackLat + jitterLat).toFixed(4)),
     lng: Number((fallbackLng + jitterLng).toFixed(4)),
   };
 }
 
+function mergeHazardLists(
+  firestoreItems: HazardReport[],
+  sessionItems: HazardReport[]
+): HazardReport[] {
+  const seen = new Set<string>();
+  const combined: HazardReport[] = [];
+
+  for (const list of [firestoreItems, sessionItems, SAMPLE_HAZARDS]) {
+    for (const item of list) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        combined.push(item);
+      }
+    }
+  }
+  return combined;
+}
+
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageId>('home');
-  const [hazards, setHazards] = useState<HazardReport[]>(SAMPLE_HAZARDS);
+  const [firestoreHazards, setFirestoreHazards] = useState<HazardReport[]>([]);
+  const [sessionHazards, setSessionHazards] = useState<HazardReport[]>([]);
   const [draft, setDraft] = useState<ReportDraft>(INITIAL_DRAFT);
   const [activeReport, setActiveReport] = useState<HazardReport>(SAMPLE_HAZARDS[0]);
   const [selectedMapHazardId, setSelectedMapHazardId] = useState<string | null>(
     SAMPLE_HAZARDS[0].id
   );
 
-  // Optionally hydrate any session-submitted reports from our lightweight Express backend
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [appNotice, setAppNotice] = useState<string | null>(null);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  const hazards = useMemo(
+    () => mergeHazardLists(firestoreHazards, sessionHazards),
+    [firestoreHazards, sessionHazards]
+  );
+
+  // Listen for Case A Google Maps Platform quota / auth failures
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  // Subscribe to Firebase Auth state & sync citizen profile
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthLoading(false);
+      if (nextUser) {
+        void ensureUserProfile(nextUser).catch((err) => {
+          console.error('Failed to sync user profile:', err);
+        });
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Real-time Firestore listener for public hazard reports
+  useEffect(() => {
+    const unsubscribe = subscribeToPublicHazards(
+      (reports) => {
+        setFirestoreHazards(reports);
+      },
+      (err) => {
+        console.warn('Firestore public hazards listener warning:', err.message);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // Hydrate any session-submitted reports from our Express backend
   useEffect(() => {
     fetch('/api/hazards')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { reports?: HazardReport[] } | null) => {
         if (data?.reports && Array.isArray(data.reports) && data.reports.length > 0) {
-          setHazards((prev) => {
-            const existingIds = new Set(prev.map((item) => item.id));
-            const newOnes = data.reports!.filter((r) => !existingIds.has(r.id));
-            return [...newOnes, ...prev];
-          });
+          setSessionHazards(data.reports);
         }
       })
       .catch(() => {
-        // Offline or static preview: sample data remains ready immediately
+        // Sample + Firestore data remain available
       });
   }, []);
 
   const navigateTo = (page: PageId) => {
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSignIn = async () => {
+    setAppNotice(null);
+    try {
+      await signInWithPopup(auth, googleAuthProvider);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Google Sign-In did not complete.';
+      if (!message.includes('popup-closed-by-user')) {
+        setAppNotice('Unable to complete Google Sign-In. Please check popup permissions and try again.');
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAppNotice(null);
+    try {
+      await signOut(auth);
+    } catch {
+      setAppNotice('Unable to sign out right now.');
+    }
   };
 
   const handleStartReportWithCategory = (category: HazardCategory) => {
@@ -91,8 +181,32 @@ export default function App() {
     navigateTo('report');
   };
 
-  const handleRunAnalysis = () => {
-    const analysis = buildSimulatedAIAnalysis(draft);
+  const handleRunAnalysis = async () => {
+    const response = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageUrl: draft.imageUrl,
+        city: draft.city,
+        ward: draft.ward,
+        streetAddress: draft.streetAddress,
+        citizenNotes: draft.citizenNotes,
+        selectedCategory: draft.selectedCategory,
+      }),
+    });
+
+    const payload = (await response.json().catch(() => null)) as {
+      analysis?: AIAnalysisResult;
+      error?: string;
+    } | null;
+
+    if (!response.ok || !payload?.analysis) {
+      throw new Error(
+        payload?.error || `AI analysis failed (${response.status}). Please try again.`
+      );
+    }
+
+    const analysis = payload.analysis;
     const cityInfo = CITY_MUNICIPAL_CORPS[draft.city];
     const { lat, lng } = parseCoordinatesOrCityCenter(
       draft.coordinatesLabel,
@@ -101,11 +215,17 @@ export default function App() {
     );
     const cityCode = draft.city.slice(0, 3).toUpperCase();
     const randomNum = Math.floor(1000 + Math.random() * 8999);
+    const nowLabel = new Date().toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
 
     const newReport: HazardReport = {
       id: `CE-${cityCode}-${randomNum}`,
       category: analysis.detectedCategory,
-      title: `${getCategoryLabel(analysis.detectedCategory)} at ${draft.streetAddress}`,
+      title:
+        analysis.hazardTitle ||
+        `${getCategoryLabel(analysis.detectedCategory)} at ${draft.streetAddress}`,
       severity: analysis.severity,
       status: 'Reported',
       city: draft.city,
@@ -115,8 +235,10 @@ export default function App() {
       lat,
       lng,
       imageUrl: draft.imageUrl,
-      reportedAt: '28 Nov 2026 · Just now',
-      reporterName: 'Concerned Citizen',
+      reportedAt: `Today · ${nowLabel}`,
+      reporterName: user?.displayName || 'Concerned Citizen',
+      reporterUid: user?.uid,
+      isPublic: true,
       citizenNotes: draft.citizenNotes,
       analysis,
     };
@@ -127,21 +249,32 @@ export default function App() {
 
   const handleUpdateActiveReport = (updated: HazardReport) => {
     setActiveReport(updated);
-    setHazards((prev) =>
+    setSessionHazards((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
     );
   };
 
-  const handlePinToMap = (report: HazardReport, reporterName: string) => {
-    const finalized: HazardReport = {
+  const handlePinToMap = async (report: HazardReport, reporterName: string) => {
+    setAppNotice(null);
+    let finalized: HazardReport = {
       ...report,
       reporterName: reporterName.trim() || report.reporterName,
+      isPublic: true,
     };
+
+    if (user) {
+      try {
+        finalized = await saveHazardToFirestore(finalized, user);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to save to cloud database.';
+        setAppNotice(msg);
+      }
+    }
 
     setActiveReport(finalized);
     setSelectedMapHazardId(finalized.id);
 
-    setHazards((prev) => {
+    setSessionHazards((prev) => {
       const exists = prev.some((item) => item.id === finalized.id);
       if (exists) {
         return prev.map((item) => (item.id === finalized.id ? finalized : item));
@@ -149,14 +282,32 @@ export default function App() {
       return [finalized, ...prev];
     });
 
-    // Best-effort save to simple Express in-memory endpoint
     fetch('/api/hazards', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(finalized),
     }).catch(() => {
-      // Ignore network errors in static/offline mode
+      // Ignore transient network errors if offline
     });
+  };
+
+  const handleUpdateHazardStatus = async (hazardId: string, status: HazardStatus) => {
+    setAppNotice(null);
+    setSessionHazards((prev) =>
+      prev.map((item) => (item.id === hazardId ? { ...item, status } : item))
+    );
+    if (activeReport.id === hazardId) {
+      setActiveReport((prev) => ({ ...prev, status }));
+    }
+    if (user) {
+      try {
+        await updateHazardStatusInFirestore(hazardId, status);
+      } catch (err) {
+        setAppNotice(
+          err instanceof Error ? err.message : 'Could not update hazard status in Firestore.'
+        );
+      }
+    }
   };
 
   const handleInspectHazard = (
@@ -173,76 +324,132 @@ export default function App() {
   const isActiveReportPinned = hazards.some((item) => item.id === activeReport.id);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar currentPage={currentPage} onNavigate={navigateTo} />
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-20 md:pb-12">
-        {currentPage === 'home' && (
-          <HomePage
-            hazards={hazards}
-            onNavigate={navigateTo}
-            onStartReportWithCategory={handleStartReportWithCategory}
-            onInspectHazard={handleInspectHazard}
-          />
-        )}
-
-        {currentPage === 'report' && (
-          <ReportPage
-            draft={draft}
-            onUpdateDraft={setDraft}
-            onRunAnalysis={handleRunAnalysis}
-          />
-        )}
-
-        {currentPage === 'analysis' && (
-          <AnalysisPage
-            report={activeReport}
-            onUpdateReport={handleUpdateActiveReport}
-            onNavigate={navigateTo}
-          />
-        )}
-
-        {currentPage === 'letter' && (
-          <ComplaintLetterPage
-            report={activeReport}
-            isAlreadyPinned={isActiveReportPinned}
-            onPinToMap={handlePinToMap}
-            onNavigate={navigateTo}
-          />
-        )}
-
-        {currentPage === 'map' && (
-          <HazardMapPage
-            hazards={hazards}
-            selectedHazardId={selectedMapHazardId}
-            onSelectHazard={(id) => setSelectedMapHazardId(id)}
-            onInspectHazard={(report, page) => handleInspectHazard(report, page)}
-            onNavigate={navigateTo}
-          />
-        )}
-      </main>
-
-      <footer className="hidden md:block border-t border-slate-200 bg-white no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between text-xs text-slate-500">
-          <span>CivicEye · Citizen Hazard Reporting for Indian Cities</span>
-          <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => navigateTo('report')}
-              className="hover:text-slate-800 transition-colors"
-            >
-              Report Hazard
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('map')}
-              className="hover:text-slate-800 transition-colors"
-            >
-              Public Map
-            </button>
+    <ErrorBoundary>
+      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+        {gmpQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
           </div>
-        </div>
-      </footer>
-    </div>
+        )}
+
+        <Navbar
+          currentPage={currentPage}
+          onNavigate={navigateTo}
+          user={user}
+          authLoading={authLoading}
+          onSignIn={() => void handleSignIn()}
+          onSignOut={() => void handleSignOut()}
+        />
+
+        {appNotice && (
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 no-print">
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex items-center justify-between gap-3">
+              <span>{appNotice}</span>
+              <button
+                type="button"
+                onClick={() => setAppNotice(null)}
+                className="text-xs font-semibold underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-20 md:pb-12">
+          {currentPage === 'home' && (
+            <HomePage
+              hazards={hazards}
+              onNavigate={navigateTo}
+              onStartReportWithCategory={handleStartReportWithCategory}
+              onInspectHazard={handleInspectHazard}
+            />
+          )}
+
+          {currentPage === 'report' && (
+            <ReportPage
+              draft={draft}
+              onUpdateDraft={setDraft}
+              onRunAnalysis={handleRunAnalysis}
+            />
+          )}
+
+          {currentPage === 'analysis' && (
+            <AnalysisPage
+              report={activeReport}
+              onUpdateReport={handleUpdateActiveReport}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {currentPage === 'letter' && (
+            <ComplaintLetterPage
+              report={activeReport}
+              isAlreadyPinned={isActiveReportPinned}
+              user={user}
+              onSignIn={() => void handleSignIn()}
+              onPinToMap={handlePinToMap}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {currentPage === 'map' && (
+            <HazardMapPage
+              hazards={hazards}
+              selectedHazardId={selectedMapHazardId}
+              currentUserUid={user?.uid}
+              onSelectHazard={(id) => setSelectedMapHazardId(id)}
+              onInspectHazard={(report, page) => handleInspectHazard(report, page)}
+              onUpdateHazardStatus={handleUpdateHazardStatus}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {currentPage === 'scene3d' && (
+            <Hazard3DPage onReportCategory={handleStartReportWithCategory} />
+          )}
+        </main>
+
+        <footer className="hidden md:block border-t border-slate-200 bg-white no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between text-xs text-slate-500">
+            <span>CivicEye · Citizen Hazard Reporting for Indian Cities</span>
+            <div className="flex items-center gap-6">
+              <button
+                type="button"
+                onClick={() => navigateTo('report')}
+                className="hover:text-slate-800 transition-colors"
+              >
+                Report Hazard
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('map')}
+                className="hover:text-slate-800 transition-colors"
+              >
+                Public Map
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('scene3d')}
+                className="hover:text-slate-800 transition-colors"
+              >
+                3D Inspector
+              </button>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </ErrorBoundary>
   );
 }

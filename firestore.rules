@@ -1,0 +1,206 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.role is string && data.role == 'citizen'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalysis(analysis) {
+      return analysis is map
+        && analysis.keys().hasAll([
+          'detectedCategory',
+          'severity',
+          'confidencePercent',
+          'summary',
+          'physicalObservations',
+          'publicSafetyRisks',
+          'recommendedDepartment',
+          'recommendedActionWindow'
+        ])
+        && analysis.keys().hasOnly([
+          'isHazardDetected',
+          'detectedCategory',
+          'hazardTitle',
+          'severity',
+          'confidencePercent',
+          'summary',
+          'physicalObservations',
+          'publicSafetyRisks',
+          'recommendedDepartment',
+          'recommendedActionWindow'
+        ])
+        && (!('isHazardDetected' in analysis) || analysis.isHazardDetected is bool)
+        && (!('hazardTitle' in analysis) || (analysis.hazardTitle is string && analysis.hazardTitle.size() <= 160))
+        && analysis.detectedCategory is string && analysis.detectedCategory.size() >= 1 && analysis.detectedCategory.size() <= 40
+        && analysis.severity is string && analysis.severity in ['critical', 'high', 'medium', 'low']
+        && analysis.confidencePercent is number && analysis.confidencePercent >= 0 && analysis.confidencePercent <= 100
+        && analysis.summary is string && analysis.summary.size() >= 1 && analysis.summary.size() <= 600
+        && analysis.physicalObservations is list && analysis.physicalObservations.size() >= 1 && analysis.physicalObservations.size() <= 6
+        && analysis.physicalObservations[0] is string && analysis.physicalObservations[0].size() <= 240
+        && analysis.publicSafetyRisks is list && analysis.publicSafetyRisks.size() >= 1 && analysis.publicSafetyRisks.size() <= 6
+        && analysis.publicSafetyRisks[0] is string && analysis.publicSafetyRisks[0].size() <= 240
+        && analysis.recommendedDepartment is string && analysis.recommendedDepartment.size() >= 1 && analysis.recommendedDepartment.size() <= 200
+        && analysis.recommendedActionWindow is string && analysis.recommendedActionWindow.size() >= 1 && analysis.recommendedActionWindow.size() <= 200;
+    }
+
+    function isValidHazard(data) {
+      return data.keys().hasAll([
+          'id',
+          'isPublic',
+          'reporterUid',
+          'reporterName',
+          'category',
+          'title',
+          'severity',
+          'status',
+          'city',
+          'ward',
+          'streetAddress',
+          'coordinatesLabel',
+          'lat',
+          'lng',
+          'imageUrl',
+          'reportedAt',
+          'citizenNotes',
+          'analysis',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'isPublic',
+          'reporterUid',
+          'reporterName',
+          'category',
+          'title',
+          'severity',
+          'status',
+          'city',
+          'ward',
+          'streetAddress',
+          'coordinatesLabel',
+          'lat',
+          'lng',
+          'imageUrl',
+          'reportedAt',
+          'citizenNotes',
+          'analysis',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.isPublic is bool && data.isPublic == true
+        && isValidId(data.reporterUid)
+        && data.reporterUid == request.auth.uid
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && data.category is string && data.category in [
+          'pothole',
+          'damaged-road',
+          'exposed-wires',
+          'broken-streetlight',
+          'open-manhole',
+          'garbage',
+          'other'
+        ]
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.severity is string && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.status is string && data.status in ['Reported', 'Under Inspection', 'Repair Scheduled', 'Resolved']
+        && data.city is string && data.city in ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Pune', 'Chennai']
+        && data.ward is string && data.ward.size() >= 1 && data.ward.size() <= 120
+        && data.streetAddress is string && data.streetAddress.size() >= 2 && data.streetAddress.size() <= 220
+        && data.coordinatesLabel is string && data.coordinatesLabel.size() >= 3 && data.coordinatesLabel.size() <= 80
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.imageUrl is string && data.imageUrl.size() <= 350000
+        && data.reportedAt is string && data.reportedAt.size() >= 3 && data.reportedAt.size() <= 60
+        && data.citizenNotes is string && data.citizenNotes.size() <= 500
+        && isValidAnalysis(data.analysis)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /hazards/{hazardId} {
+      allow get: if isValidId(hazardId) && (existing().isPublic == true || (isSignedIn() && existing().reporterUid == request.auth.uid));
+      allow list: if resource.data.isPublic == true;
+      allow create: if isValidId(hazardId)
+        && isVerifiedUser()
+        && isValidHazard(incoming())
+        && incoming().id == hazardId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(hazardId)
+        && isVerifiedUser()
+        && isValidHazard(incoming())
+        && existing().reporterUid == request.auth.uid
+        && existing().status != 'Resolved'
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'severity', 'analysis', 'reporterName', 'updatedAt'])
+        );
+      allow delete: if isValidId(hazardId)
+        && isVerifiedUser()
+        && existing().reporterUid == request.auth.uid;
+    }
+  }
+}
