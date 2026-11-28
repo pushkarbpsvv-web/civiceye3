@@ -726,6 +726,288 @@ async function startServer() {
     }
   });
 
+  // Reverse Geocoding: Resolves GPS coordinates (lat, lng) into city, ward, and street address
+  app.post('/api/reverse-geocode', async (req, res) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const lat = typeof body?.lat === 'number' ? body.lat : Number(body?.lat);
+    const lng = typeof body?.lng === 'number' ? body.lng : Number(body?.lng);
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      res.status(400).json({ error: 'Valid WGS84 latitude and longitude are required.' });
+      return;
+    }
+
+    const cacheKey = `revgeo:${lat.toFixed(4)}:${lng.toFixed(4)}`;
+    const cached = getCachedGrounding<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const mapsApiKey = (
+      process.env.GOOGLE_MAPS_API_KEY ||
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      ''
+    ).trim();
+
+    // Tier 1: Google Maps Geocoding API v4 (server-side to avoid browser CORS)
+    if (mapsApiKey) {
+      try {
+        const url = new URL('https://geocode.googleapis.com/v4/geocode/location');
+        url.searchParams.set('location.latitude', String(lat));
+        url.searchParams.set('location.longitude', String(lng));
+        url.searchParams.set('languageCode', 'en');
+
+        const gmpRes = await fetch(url.toString(), {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': mapsApiKey,
+            'X-Goog-FieldMask':
+              'results.placeId,results.formattedAddress,results.addressComponents',
+            'X-Goog-Maps-Solution-ID': 'gmp_mcp_codeassist_v1_aistudio',
+          },
+          signal: AbortSignal.timeout(5000),
+        });
+
+        if (gmpRes.ok) {
+          const data = (await gmpRes.json()) as {
+            results?: Array<{
+              formattedAddress?: string;
+              addressComponents?: Array<{
+                longText?: string;
+                shortText?: string;
+                types?: string[];
+              }>;
+            }>;
+          };
+
+          const first = data.results?.[0];
+          const components = first?.addressComponents ?? [];
+          const findComp = (...targetTypes: string[]) =>
+            components.find((c) => c.types?.some((t) => targetTypes.includes(t)))?.longText?.trim();
+
+          const city =
+            findComp('locality') ||
+            findComp('postal_town') ||
+            findComp('administrative_area_level_2') ||
+            findComp('administrative_area_level_3') ||
+            null;
+          const state = findComp('administrative_area_level_1');
+          const ward =
+            findComp('sublocality_level_1') ||
+            findComp('sublocality') ||
+            findComp('neighborhood');
+          const streetNumber = findComp('street_number');
+          const route = findComp('route');
+          const streetAddress = [streetNumber, route].filter(Boolean).join(' ').trim() || undefined;
+
+          if (city) {
+            const payload = {
+              city,
+              state,
+              ward,
+              streetAddress,
+              formattedAddress: first?.formattedAddress,
+              source: 'google-geocoding',
+            };
+            setCachedGrounding(cacheKey, payload);
+            res.json(payload);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn(
+          'Google Geocoding fallback to Nominatim:',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    }
+
+    // Tier 2: OpenStreetMap Nominatim reverse geocoding
+    try {
+      const nomUrl = new URL('https://nominatim.openstreetmap.org/reverse');
+      nomUrl.searchParams.set('format', 'jsonv2');
+      nomUrl.searchParams.set('lat', String(lat));
+      nomUrl.searchParams.set('lon', String(lng));
+      nomUrl.searchParams.set('addressdetails', '1');
+      nomUrl.searchParams.set('accept-language', 'en');
+
+      const nomRes = await fetch(nomUrl.toString(), {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'CivicEye/1.0 (civic-hazard-reporting)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (nomRes.ok) {
+        const nomData = (await nomRes.json()) as {
+          display_name?: string;
+          address?: Record<string, string | undefined>;
+        };
+        const addr = nomData.address ?? {};
+        const rawCity =
+          addr.city ||
+          addr.town ||
+          addr.village ||
+          addr.municipality ||
+          addr.city_district ||
+          addr.state_district ||
+          addr.county ||
+          null;
+        const cleanCity = rawCity
+          ? rawCity.replace(/\s+(District|Taluk|Tehsil|Subdivision)$/i, '').trim()
+          : null;
+        const ward =
+          addr.suburb || addr.neighbourhood || addr.quarter || addr.residential || undefined;
+        const streetAddress =
+          [addr.road, addr.suburb].filter(Boolean).join(', ').trim() || undefined;
+
+        if (cleanCity) {
+          const payload = {
+            city: cleanCity,
+            state: addr.state,
+            ward,
+            streetAddress,
+            formattedAddress: nomData.display_name,
+            source: 'nominatim',
+          };
+          setCachedGrounding(cacheKey, payload);
+          res.json(payload);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn(
+        'Nominatim reverse geocoding unavailable:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+
+    res.json({ city: null, source: 'none' });
+  });
+
+  // Live All-India City & Town Search via OpenStreetMap Nominatim (cached 15 min)
+  app.get('/api/cities/search', async (req, res) => {
+    const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (rawQuery.length < 2) {
+      res.json({ cities: [] });
+      return;
+    }
+
+    const sanitizedQuery = rawQuery.slice(0, 80);
+    const cacheKey = `citysearch:${sanitizedQuery.toLowerCase()}`;
+    const cached = getCachedGrounding<{
+      cities: Array<{ name: string; state: string; lat: number; lng: number }>;
+    }>(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    try {
+      const searchUrl = new URL('https://nominatim.openstreetmap.org/search');
+      searchUrl.searchParams.set('q', sanitizedQuery);
+      searchUrl.searchParams.set('countrycodes', 'in');
+      searchUrl.searchParams.set('format', 'jsonv2');
+      searchUrl.searchParams.set('addressdetails', '1');
+      searchUrl.searchParams.set('limit', '12');
+      searchUrl.searchParams.set('accept-language', 'en');
+
+      const nomRes = await fetch(searchUrl.toString(), {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'CivicEye/1.0 (civic-hazard-reporting)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+
+      if (!nomRes.ok) {
+        res.json({ cities: [] });
+        return;
+      }
+
+      const rawItems = (await nomRes.json()) as Array<{
+        name?: string;
+        lat?: string;
+        lon?: string;
+        type?: string;
+        addresstype?: string;
+        address?: Record<string, string | undefined>;
+      }>;
+
+      const ALLOWED_PLACE_TYPES = new Set([
+        'city',
+        'town',
+        'village',
+        'municipality',
+        'administrative',
+        'suburb',
+        'city_district',
+        'district',
+        'county',
+        'state_district',
+        'hamlet',
+      ]);
+
+      const seen = new Set<string>();
+      const cities: Array<{ name: string; state: string; lat: number; lng: number }> = [];
+
+      for (const item of rawItems) {
+        const typeKey = (item.addresstype || item.type || '').toLowerCase();
+        if (typeKey && !ALLOWED_PLACE_TYPES.has(typeKey)) continue;
+
+        const addr = item.address ?? {};
+        const rawName =
+          addr.city ||
+          addr.town ||
+          addr.village ||
+          addr.municipality ||
+          item.name ||
+          addr.suburb ||
+          addr.state_district ||
+          '';
+        const cleanName = rawName
+          .replace(/\s+(District|Taluk|Tehsil|Subdivision)$/i, '')
+          .trim();
+        const state = (addr.state || addr.region || 'India').trim();
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+
+        if (!cleanName || cleanName.length < 2 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          continue;
+        }
+
+        const dedupeKey = `${cleanName.toLowerCase()}|${state.toLowerCase()}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        cities.push({
+          name: cleanName,
+          state,
+          lat: Number(lat.toFixed(4)),
+          lng: Number(lng.toFixed(4)),
+        });
+      }
+
+      const payload = { cities };
+      setCachedGrounding(cacheKey, payload);
+      res.json(payload);
+    } catch {
+      res.json({ cities: [] });
+    }
+  });
+
   // Get newly submitted hazard reports from this server session
   app.get('/api/hazards', (_req, res) => {
     res.json({ reports: submittedReports });

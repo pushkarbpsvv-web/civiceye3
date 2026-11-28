@@ -13,9 +13,9 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
-  CITY_MUNICIPAL_CORPS,
   generateComplaintLetterText,
   getCategoryLabel,
+  getCityInfo,
 } from '../data/sampleHazards';
 import type { HazardReport, PageId } from '../types/hazard';
 import { SeverityBadge } from './SeverityBadge';
@@ -102,7 +102,7 @@ export function ComplaintLetterPage({
     }
   };
 
-  const cityCorp = CITY_MUNICIPAL_CORPS[report.city];
+  const cityCorp = getCityInfo(report.city, report.lat, report.lng);
 
   return (
     <div className="space-y-8 pb-10">

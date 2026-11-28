@@ -166,7 +166,9 @@ export async function saveHazardToFirestore(
     title: clampString(report.title, 160, 'Civic Hazard Report'),
     severity: report.severity,
     status: report.status,
-    city: report.city,
+    city: clampString(report.city, 100, 'Bengaluru').length >= 2
+      ? clampString(report.city, 100, 'Bengaluru')
+      : 'Bengaluru',
     ward: clampString(report.ward, 120, 'Municipal Ward'),
     streetAddress: clampString(report.streetAddress, 220, 'Urban Street'),
     coordinatesLabel: clampString(

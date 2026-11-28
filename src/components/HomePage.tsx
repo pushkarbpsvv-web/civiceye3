@@ -1,7 +1,7 @@
 import { ArrowRight, Box, Camera, FileText, MapPin, ShieldAlert } from 'lucide-react';
 import {
-  CITY_MUNICIPAL_CORPS,
   FEATURED_PHOTO_CATEGORIES,
+  INDIAN_CITIES,
   SAMPLE_HAZARDS,
   SEVERITY_STYLES,
   getCategoryLabel,
@@ -72,7 +72,7 @@ export function HomePage({
   ).length;
   const liveReportsCount = hazards.filter((h) => !SAMPLE_HAZARD_IDS.has(h.id)).length;
   const sampleReportsCount = hazards.length - liveReportsCount;
-  const citiesCoveredCount = Object.keys(CITY_MUNICIPAL_CORPS).length;
+  const citiesCoveredCount = new Set([...INDIAN_CITIES, ...hazards.map((h) => h.city)]).size;
 
   const featuredHazard = hazards[0];
   const isFeaturedSample = featuredHazard ? SAMPLE_HAZARD_IDS.has(featuredHazard.id) : true;
@@ -118,18 +118,10 @@ export function HomePage({
             </div>
 
             <div className="pt-4 border-t border-[#E2DDD3] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#667080]">
-              <span className="font-semibold text-[#464E5B]">Municipal bodies supported:</span>
-              <span>BBMP Bengaluru</span>
+              <span className="font-semibold text-[#464E5B]">Coverage:</span>
+              <span>All Indian cities &amp; towns supported</span>
               <span aria-hidden="true">·</span>
-              <span>BMC Mumbai</span>
-              <span aria-hidden="true">·</span>
-              <span>MCD Delhi NCR</span>
-              <span aria-hidden="true">·</span>
-              <span>GHMC Hyderabad</span>
-              <span aria-hidden="true">·</span>
-              <span>PMC Pune</span>
-              <span aria-hidden="true">·</span>
-              <span>GCC Chennai</span>
+              <span>BBMP, BMC, MCD, GHMC, PMC, GCC &amp; 100+ Municipal Bodies</span>
             </div>
           </div>
         </div>
@@ -243,11 +235,11 @@ export function HomePage({
         </div>
 
         <div className="p-4 sm:p-5 space-y-1">
-          <p className="text-xs font-medium text-[#464E5B]">Cities Covered</p>
+          <p className="text-xs font-medium text-[#464E5B]">Cities Supported</p>
           <p className="text-2xl sm:text-3xl font-bold text-[#14181F] font-display tabular-nums">
-            {citiesCoveredCount}
+            {citiesCoveredCount}+
           </p>
-          <p className="text-xs text-[#667080]">Major Indian civic bodies</p>
+          <p className="text-xs text-[#667080]">All Indian states &amp; UTs</p>
         </div>
 
         <div className="p-4 sm:p-5 space-y-1">

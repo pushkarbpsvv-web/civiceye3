@@ -177,3 +177,114 @@ export function detectCurrentBrowserLocation(
     );
   });
 }
+
+export interface ReverseGeocodeResult {
+  city: string | null;
+  state?: string;
+  ward?: string;
+  streetAddress?: string;
+  formattedAddress?: string;
+  source: 'google-geocoding' | 'nominatim' | 'nearest-city' | 'none';
+}
+
+/**
+ * Resolves GPS latitude/longitude to the user's city (plus optional ward & street)
+ * via our server-side /api/reverse-geocode endpoint, falling back to the nearest
+ * known Indian city if offline or unavailable.
+ */
+export async function reverseGeocodeCoordinates(
+  lat: number,
+  lng: number
+): Promise<ReverseGeocodeResult> {
+  const { findNearestKnownCity, normalizeCityName } = await import('../data/indianCities');
+
+  try {
+    const response = await fetch('/api/reverse-geocode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lng }),
+    });
+
+    if (response.ok) {
+      const payload = (await response.json()) as Partial<ReverseGeocodeResult> | null;
+      if (payload?.city && typeof payload.city === 'string' && payload.city.trim()) {
+        return {
+          city: normalizeCityName(payload.city),
+          state: typeof payload.state === 'string' ? payload.state : undefined,
+          ward: typeof payload.ward === 'string' ? payload.ward : undefined,
+          streetAddress:
+            typeof payload.streetAddress === 'string' ? payload.streetAddress : undefined,
+          formattedAddress:
+            typeof payload.formattedAddress === 'string' ? payload.formattedAddress : undefined,
+          source: payload.source ?? 'nominatim',
+        };
+      }
+    }
+  } catch {
+    // Fall through to nearest-city approximation
+  }
+
+  const nearest = findNearestKnownCity(lat, lng, 120);
+  if (nearest) {
+    return {
+      city: nearest.name,
+      state: nearest.state,
+      source: 'nearest-city',
+    };
+  }
+
+  return { city: null, source: 'none' };
+}
+
+export interface IndianCitySearchResult {
+  name: string;
+  state: string;
+  lat: number;
+  lng: number;
+  source: 'preset' | 'live';
+}
+
+/**
+ * Searches all Indian cities, towns, and villages via our backend Nominatim proxy.
+ */
+export async function searchIndianCities(
+  query: string,
+  signal?: AbortSignal
+): Promise<IndianCitySearchResult[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  const { normalizeCityName } = await import('../data/indianCities');
+
+  try {
+    const response = await fetch(`/api/cities/search?q=${encodeURIComponent(trimmed)}`, {
+      signal,
+    });
+    if (!response.ok) return [];
+    const payload = (await response.json()) as {
+      cities?: Array<{ name?: string; state?: string; lat?: number; lng?: number }>;
+    } | null;
+
+    if (!payload?.cities || !Array.isArray(payload.cities)) return [];
+
+    return payload.cities
+      .filter(
+        (item): item is { name: string; state: string; lat: number; lng: number } =>
+          typeof item.name === 'string' &&
+          item.name.trim().length >= 2 &&
+          typeof item.lat === 'number' &&
+          typeof item.lng === 'number'
+      )
+      .map((item) => ({
+        name: normalizeCityName(item.name),
+        state: (item.state || 'India').trim(),
+        lat: item.lat,
+        lng: item.lng,
+        source: 'live' as const,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+

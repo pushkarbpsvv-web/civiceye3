@@ -9,9 +9,10 @@ import { HomePage } from './components/HomePage';
 import { Navbar } from './components/Navbar';
 import { ReportPage } from './components/ReportPage';
 import {
-  CITY_MUNICIPAL_CORPS,
   SAMPLE_HAZARDS,
   getCategoryLabel,
+  getCityInfo,
+  normalizeCityName,
 } from './data/sampleHazards';
 import { auth, googleAuthProvider } from './lib/firebase';
 import {
@@ -40,6 +41,7 @@ const INITIAL_DRAFT: ReportDraft = {
   imageName: 'pothole_sample.jpg',
   selectedCategory: 'auto',
   city: 'Bengaluru',
+  citySource: 'preset',
   ward: '',
   streetAddress: '',
   coordinatesLabel: '',
@@ -192,8 +194,24 @@ export default function App() {
     navigateTo('report');
   };
 
+  const handleStartReportInCity = (city: string, lat?: number, lng?: number) => {
+    setDraft((prev) => ({
+      ...prev,
+      city,
+      citySource: 'preset',
+      cityLat: lat,
+      cityLng: lng,
+    }));
+    navigateTo('report');
+  };
+
   const handleRunAnalysis = async () => {
-    const cityInfo = CITY_MUNICIPAL_CORPS[draft.city];
+    const normalizedCity = normalizeCityName(draft.city) || 'Bengaluru';
+    const cityInfo = getCityInfo(
+      normalizedCity,
+      draft.cityLat ?? draft.lat,
+      draft.cityLng ?? draft.lng
+    );
     const { lat, lng } = resolveReportCoordinates(draft, cityInfo.lat, cityInfo.lng);
     const formattedCoords = formatCoordinatesLabel(lat, lng);
 
@@ -202,7 +220,7 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         imageUrl: draft.imageUrl,
-        city: draft.city,
+        city: normalizedCity,
         ward: draft.ward,
         streetAddress: draft.streetAddress,
         coordinatesLabel: draft.coordinatesLabel ? formattedCoords : '',
@@ -225,7 +243,11 @@ export default function App() {
     }
 
     const analysis = payload.analysis;
-    const cityCode = draft.city.slice(0, 3).toUpperCase();
+    const cityCode =
+      normalizedCity
+        .replace(/[^a-zA-Z]/g, '')
+        .slice(0, 3)
+        .toUpperCase() || 'IND';
     const randomNum = Math.floor(1000 + Math.random() * 8999);
     const nowLabel = new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
@@ -240,7 +262,7 @@ export default function App() {
         `${getCategoryLabel(analysis.detectedCategory)} at ${draft.streetAddress}`,
       severity: analysis.severity,
       status: 'Reported',
-      city: draft.city,
+      city: normalizedCity,
       ward: draft.ward.trim() || cityInfo.defaultWard,
       streetAddress: draft.streetAddress.trim(),
       coordinatesLabel: formattedCoords,
@@ -427,6 +449,7 @@ export default function App() {
               onSelectHazard={(id) => setSelectedMapHazardId(id)}
               onInspectHazard={(report, page) => handleInspectHazard(report, page)}
               onUpdateHazardStatus={handleUpdateHazardStatus}
+              onReportInCity={handleStartReportInCity}
               onNavigate={navigateTo}
             />
           )}

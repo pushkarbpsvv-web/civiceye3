@@ -89,7 +89,8 @@
         },
         "city": {
           "type": "string",
-          "enum": ["Bengaluru", "Mumbai", "Delhi NCR", "Hyderabad", "Pune", "Chennai"]
+          "minLength": 2,
+          "maxLength": 100
         },
         "ward": {
           "type": "string",

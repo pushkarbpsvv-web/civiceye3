@@ -18,13 +18,7 @@ export type SeverityLevel = 'critical' | 'high' | 'medium' | 'low';
 
 export type HazardStatus = 'Reported' | 'Under Inspection' | 'Repair Scheduled' | 'Resolved';
 
-export type IndianCity =
-  | 'Bengaluru'
-  | 'Mumbai'
-  | 'Delhi NCR'
-  | 'Hyderabad'
-  | 'Pune'
-  | 'Chennai';
+export type IndianCity = string;
 
 export interface AIAnalysisResult {
   isHazardDetected?: boolean;
@@ -62,12 +56,16 @@ export interface HazardReport {
 }
 
 export type CoordinateSource = 'unset' | 'gps' | 'manual';
+export type CitySource = 'preset' | 'manual' | 'gps';
 
 export interface ReportDraft {
   imageUrl: string;
   imageName: string;
   selectedCategory: HazardCategory | 'auto';
   city: IndianCity;
+  citySource?: CitySource;
+  cityLat?: number;
+  cityLng?: number;
   ward: string;
   streetAddress: string;
   coordinatesLabel: string;

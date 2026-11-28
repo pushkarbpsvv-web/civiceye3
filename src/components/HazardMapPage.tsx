@@ -12,11 +12,10 @@ import {
 } from '@vis.gl/react-google-maps';
 import { FileText, MapPin, Plus, ShieldAlert } from 'lucide-react';
 import {
-  CITY_MUNICIPAL_CORPS,
   HAZARD_CATEGORIES,
-  INDIAN_CITIES,
   SEVERITY_STYLES,
   getCategoryLabel,
+  getCityInfo,
 } from '../data/sampleHazards';
 import type {
   HazardCategory,
@@ -26,6 +25,7 @@ import type {
   PageId,
   SeverityLevel,
 } from '../types/hazard';
+import { CityCombobox, type CitySelection } from './CityCombobox';
 import { HazardPhoto } from './HazardPhoto';
 import { SeverityBadge } from './SeverityBadge';
 
@@ -36,6 +36,7 @@ interface HazardMapPageProps {
   onSelectHazard: (id: string) => void;
   onInspectHazard: (report: HazardReport, targetPage: 'analysis' | 'letter') => void;
   onUpdateHazardStatus?: (hazardId: string, status: HazardStatus) => Promise<void> | void;
+  onReportInCity?: (city: string, lat?: number, lng?: number) => void;
   onNavigate: (page: PageId) => void;
 }
 
@@ -232,16 +233,37 @@ export function HazardMapPage({
   onSelectHazard,
   onInspectHazard,
   onUpdateHazardStatus,
+  onReportInCity,
   onNavigate,
 }: HazardMapPageProps) {
   const [cityFilter, setCityFilter] = useState<IndianCity | 'All'>('All');
+  const [selectedCityCoords, setSelectedCityCoords] = useState<{
+    name: string;
+    lat?: number;
+    lng?: number;
+  } | null>(null);
   const [severityFilter, setSeverityFilter] = useState<SeverityGroupFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<HazardCategory | 'all'>('all');
   const [openInfoId, setOpenInfoId] = useState<string | null>(selectedHazardId);
 
+  const activeCities = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const h of hazards) {
+      counts[h.city] = (counts[h.city] ?? 0) + 1;
+    }
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([city]) => city);
+  }, [hazards]);
+
   const filteredHazards = useMemo(() => {
     return hazards.filter((item) => {
-      if (cityFilter !== 'All' && item.city !== cityFilter) return false;
+      if (
+        cityFilter !== 'All' &&
+        item.city.trim().toLowerCase() !== cityFilter.trim().toLowerCase()
+      ) {
+        return false;
+      }
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
       if (severityFilter === 'high-risk') {
         return item.severity === 'critical' || item.severity === 'high';
@@ -269,11 +291,36 @@ export function HazardMapPage({
       }
     }
     if (cityFilter !== 'All') {
-      const cityInfo = CITY_MUNICIPAL_CORPS[cityFilter];
+      const firstInCity = filteredHazards[0];
+      const fallbackLat =
+        firstInCity?.lat ??
+        (selectedCityCoords?.name.toLowerCase() === cityFilter.toLowerCase()
+          ? selectedCityCoords.lat
+          : undefined);
+      const fallbackLng =
+        firstInCity?.lng ??
+        (selectedCityCoords?.name.toLowerCase() === cityFilter.toLowerCase()
+          ? selectedCityCoords.lng
+          : undefined);
+      const cityInfo = getCityInfo(cityFilter, fallbackLat, fallbackLng);
       return { center: { lat: cityInfo.lat, lng: cityInfo.lng }, zoom: cityInfo.zoom };
     }
     return { center: INDIA_OVERVIEW_CENTER, zoom: INDIA_OVERVIEW_ZOOM };
-  }, [cityFilter, selectedHazardId, filteredHazards]);
+  }, [cityFilter, selectedHazardId, filteredHazards, selectedCityCoords]);
+
+  const handleSelectCityFilter = (selection: CitySelection) => {
+    if (selection.source === 'all' || selection.name === 'All') {
+      setCityFilter('All');
+      setSelectedCityCoords(null);
+      return;
+    }
+    setCityFilter(selection.name);
+    setSelectedCityCoords({
+      name: selection.name,
+      lat: selection.lat,
+      lng: selection.lng,
+    });
+  };
 
   const highRiskCount = filteredHazards.filter(
     (h) => h.severity === 'critical' || h.severity === 'high'
@@ -316,12 +363,18 @@ export function HazardMapPage({
       </div>
 
       {/* Filters & Color Legend Bar */}
-      <section className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
-        {/* City Quick-Jump Tabs */}
-        <div className="px-4 py-3 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center gap-2 overflow-x-auto">
+      <section className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl relative z-20">
+        {/* Active Pin Cities Quick-Jump Strip */}
+        <div className="px-4 py-3 bg-[#FCFBF8] border-b border-[#E2DDD3] rounded-t-2xl flex items-center gap-2 overflow-x-auto">
+          <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#667080] shrink-0 mr-1">
+            Active Pins:
+          </span>
           <button
             type="button"
-            onClick={() => setCityFilter('All')}
+            onClick={() => {
+              setCityFilter('All');
+              setSelectedCityCoords(null);
+            }}
             className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
               cityFilter === 'All'
                 ? 'bg-[#14181F] text-white'
@@ -330,14 +383,17 @@ export function HazardMapPage({
           >
             All India ({hazards.length})
           </button>
-          {INDIAN_CITIES.map((city) => {
+          {activeCities.map((city) => {
             const count = hazards.filter((h) => h.city === city).length;
             const active = cityFilter === city;
             return (
               <button
                 key={city}
                 type="button"
-                onClick={() => setCityFilter(city)}
+                onClick={() => {
+                  setCityFilter(city);
+                  setSelectedCityCoords(null);
+                }}
                 className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   active
                     ? 'bg-[#D9481E] text-white'
@@ -351,8 +407,23 @@ export function HazardMapPage({
         </div>
 
         <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Severity & Category Filters */}
+          {/* City, Severity & Category Filters */}
           <div className="flex flex-wrap items-center gap-2.5">
+            <div className="w-full sm:w-64">
+              <CityCombobox
+                id="map-city-search"
+                ariaLabel="Search and jump to any Indian city or town"
+                value={cityFilter}
+                onSelect={handleSelectCityFilter}
+                allowAllOption
+                allOptionLabel="All Cities (India)"
+                allowCustomEntry
+                compact
+                extraCities={activeCities}
+                placeholder="Jump to any Indian city or town..."
+              />
+            </div>
+
             <div className="inline-flex items-center p-1 bg-[#EFECE4] border border-[#E2DDD3] rounded-xl">
               <button
                 type="button"
@@ -559,12 +630,55 @@ export function HazardMapPage({
               </div>
             </div>
           ) : (
-            <div className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl p-6 text-center space-y-2">
+            <div className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl p-6 text-center space-y-3">
               <MapPin className="w-6 h-6 text-[#667080] mx-auto" aria-hidden="true" />
-              <p className="text-sm font-semibold text-[#14181F]">No hazards match this filter</p>
-              <p className="text-xs text-[#464E5B]">
-                Try selecting &ldquo;All India&rdquo; or resetting the severity filter.
-              </p>
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[#14181F]">
+                  {cityFilter !== 'All'
+                    ? `No hazard pins in ${cityFilter} yet`
+                    : 'No hazards match this filter'}
+                </p>
+                <p className="text-xs text-[#464E5B]">
+                  {cityFilter !== 'All'
+                    ? `The map is centered on ${cityFilter}. Be the first to log a street hazard here or view all Indian pins.`
+                    : 'Try selecting "All India" or resetting the severity filter.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {cityFilter !== 'All' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onReportInCity) {
+                        const info = getCityInfo(
+                          cityFilter,
+                          selectedCityCoords?.lat,
+                          selectedCityCoords?.lng
+                        );
+                        onReportInCity(cityFilter, info.lat, info.lng);
+                      } else {
+                        onNavigate('report');
+                      }
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 bg-[#D9481E] hover:bg-[#B83914] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Report in {cityFilter}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCityFilter('All');
+                    setSelectedCityCoords(null);
+                    setSeverityFilter('all');
+                    setCategoryFilter('all');
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 bg-[#EFECE4] hover:bg-[#E2DDD3] text-[#14181F] text-xs font-semibold rounded-xl transition-colors"
+                >
+                  Show All India
+                </button>
+              </div>
             </div>
           )}
 

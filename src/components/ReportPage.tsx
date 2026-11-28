@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -6,23 +6,26 @@ import {
   CheckCircle2,
   Loader2,
   LocateFixed,
+  MapPin,
   ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
 import {
-  CITY_MUNICIPAL_CORPS,
   FEATURED_PHOTO_CATEGORIES,
   HAZARD_CATEGORIES,
-  INDIAN_CITIES,
+  INDIAN_CITY_DIRECTORY,
+  getCityInfo,
 } from '../data/sampleHazards';
 import {
   GeolocationLookupError,
   detectCurrentBrowserLocation,
   formatCoordinatesLabel,
   parseCoordinatesInput,
+  reverseGeocodeCoordinates,
 } from '../lib/location';
-import type { HazardCategory, IndianCity, ReportDraft } from '../types/hazard';
+import type { HazardCategory, ReportDraft } from '../types/hazard';
+import { CityCombobox, type CitySelection } from './CityCombobox';
 import { HazardPhoto } from './HazardPhoto';
 
 interface ReportPageProps {
@@ -87,6 +90,13 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const gpsEnabled = draft.coordinateSource === 'gps' || isDetectingGeo;
+
+  const activeCityInfo = useMemo(
+    () => getCityInfo(draft.city, draft.cityLat ?? draft.lat, draft.cityLng ?? draft.lng),
+    [draft.city, draft.cityLat, draft.cityLng, draft.lat, draft.lng]
+  );
 
   useEffect(() => {
     if (!isAnalyzing) {
@@ -193,10 +203,30 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     }
   };
 
-  const handleCityChange = (city: IndianCity) => {
+  const handleCityTypingChange = (value: string) => {
+    if (validationError) setValidationError(null);
+    const trimmed = value.trim();
+    const match = INDIAN_CITY_DIRECTORY.find(
+      (entry) => entry.name.toLowerCase() === trimmed.toLowerCase()
+    );
     onUpdateDraft((prev) => ({
       ...prev,
-      city,
+      city: value,
+      citySource: match ? 'preset' : 'manual',
+      cityLat: match?.lat,
+      cityLng: match?.lng,
+    }));
+  };
+
+  const handleSelectCity = (selection: CitySelection) => {
+    if (validationError) setValidationError(null);
+    if (selection.source === 'all') return;
+    onUpdateDraft((prev) => ({
+      ...prev,
+      city: selection.name,
+      citySource: selection.source === 'preset' ? 'preset' : 'manual',
+      cityLat: selection.lat,
+      cityLng: selection.lng,
     }));
   };
 
@@ -206,7 +236,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     setIsDetectingGeo(true);
     setGeoFeedback({
       tone: 'detecting',
-      message: 'Detecting your current GPS location via browser geolocation...',
+      message: 'Turning on GPS and detecting your current city & coordinates...',
     });
 
     try {
@@ -226,13 +256,39 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
         gpsAccuracyMeters: result.accuracyMeters,
       }));
 
+      const geo = await reverseGeocodeCoordinates(result.lat, result.lng);
+      const detectedCity = geo.city?.trim() || null;
+
+      if (detectedCity) {
+        onUpdateDraft((prev) => ({
+          ...prev,
+          city: detectedCity,
+          citySource: 'gps',
+          cityLat: result.lat,
+          cityLng: result.lng,
+          ward: prev.ward.trim() ? prev.ward : (geo.ward ?? ''),
+          streetAddress: prev.streetAddress.trim()
+            ? prev.streetAddress
+            : (geo.streetAddress ?? ''),
+          lat: result.lat,
+          lng: result.lng,
+          coordinatesLabel: formatted,
+          coordinateSource: 'gps',
+          gpsAccuracyMeters: result.accuracyMeters,
+        }));
+      }
+
       const accuracySuffix =
         typeof result.accuracyMeters === 'number'
           ? ` (±${result.accuracyMeters} m accuracy)`
           : '';
+      const citySummary = detectedCity
+        ? ` City automatically selected: ${detectedCity}${geo.state ? `, ${geo.state}` : ''}.`
+        : ' Could not resolve city name automatically — please select or type your city above.';
+
       setGeoFeedback({
         tone: 'success',
-        message: `GPS location detected${accuracySuffix}: ${formatted}. Enter your street/landmark below so your municipal report stays accurate.`,
+        message: `GPS location detected${accuracySuffix}: ${formatted}.${citySummary}`,
       });
     } catch (err) {
       const code = err instanceof GeolocationLookupError ? err.code : 'UNKNOWN';
@@ -248,6 +304,24 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     } finally {
       setIsDetectingGeo(false);
     }
+  };
+
+  const handleToggleGps = () => {
+    if (isDetectingGeo || isAnalyzing) return;
+    if (draft.coordinateSource === 'gps') {
+      setGeoFeedback(null);
+      onUpdateDraft((prev) => ({
+        ...prev,
+        coordinatesLabel: '',
+        lat: undefined,
+        lng: undefined,
+        coordinateSource: 'unset',
+        gpsAccuracyMeters: undefined,
+        citySource: prev.citySource === 'gps' ? 'preset' : prev.citySource,
+      }));
+      return;
+    }
+    void handleDetectLocation();
   };
 
   const handleCoordinatesInputChange = (value: string) => {
@@ -271,13 +345,17 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
       setValidationError('Please capture a photo, upload an image, or pick a sample street photo.');
       return;
     }
+    if (draft.city.trim().length < 2) {
+      setValidationError('Please select or enter a valid city or town name (at least 2 characters).');
+      return;
+    }
     if (!draft.streetAddress.trim()) {
       setValidationError('Please enter a nearby street name or landmark.');
       return;
     }
     if (draft.coordinatesLabel.trim() && !parseCoordinatesInput(draft.coordinatesLabel)) {
       setValidationError(
-        'Please enter valid latitude and longitude (e.g. 12.9716, 77.5946), click "Detect My Location", or clear the coordinates field.'
+        'Please enter valid latitude and longitude (e.g. 12.9716, 77.5946), turn on GPS, or clear the coordinates field.'
       );
       return;
     }
@@ -533,8 +611,8 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
         </section>
 
         {/* Right Column: Category, City, Ward, Address & AI Submission */}
-        <section className="lg:col-span-6 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-3">
+        <section className="lg:col-span-6 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl">
+          <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] rounded-t-2xl flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
                 02
@@ -598,24 +676,33 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
               </div>
             </div>
 
-            {/* Indian City & Ward */}
+            {/* Indian City (Searchable / Any City + GPS Auto-Select) & Ward */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label htmlFor="city-select" className="block text-sm font-semibold text-[#14181F]">
-                  City <span className="text-[#9E2F10]">*</span>
-                </label>
-                <select
-                  id="city-select"
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="city-input" className="block text-sm font-semibold text-[#14181F]">
+                    City / Town <span className="text-[#9E2F10]">*</span>
+                  </label>
+                  {draft.citySource === 'gps' && (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] font-semibold">
+                      GPS Selected
+                    </span>
+                  )}
+                </div>
+
+                <CityCombobox
+                  id="city-input"
                   value={draft.city}
-                  onChange={(e) => handleCityChange(e.target.value as IndianCity)}
-                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
-                >
-                  {INDIAN_CITIES.map((city) => (
-                    <option key={city} value={city}>
-                      {city}
-                    </option>
-                  ))}
-                </select>
+                  onSelect={handleSelectCity}
+                  onTypingChange={handleCityTypingChange}
+                  required
+                  placeholder="Search or type any Indian city or town..."
+                />
+
+                <p className="text-[11px] text-[#667080]">
+                  Browse {INDIAN_CITY_DIRECTORY.length}+ Indian cities A–Z, search any town in
+                  India, or turn on GPS below.
+                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -629,7 +716,7 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                   onChange={(e) =>
                     onUpdateDraft((prev) => ({ ...prev, ward: e.target.value }))
                   }
-                  placeholder={`e.g. ${CITY_MUNICIPAL_CORPS[draft.city].defaultWard}`}
+                  placeholder={`e.g. ${activeCityInfo.defaultWard}`}
                   className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
                 />
               </div>
@@ -654,16 +741,17 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
               />
             </div>
 
-            {/* GPS Coordinates */}
-            <div className="space-y-2">
+            {/* GPS Toggle & Coordinates */}
+            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#FCFBF8] border border-[#E2DDD3]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#9E2F10] shrink-0" aria-hidden="true" />
                   <label htmlFor="coords-input" className="block text-sm font-semibold text-[#14181F]">
-                    GPS Coordinates <span className="font-normal text-[#667080]">(Optional)</span>
+                    GPS Auto-Location &amp; Coordinates
                   </label>
                   {draft.coordinateSource === 'gps' && (
                     <span className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] font-semibold">
-                      Live GPS
+                      GPS On
                     </span>
                   )}
                   {draft.coordinateSource === 'manual' && (
@@ -673,22 +761,39 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {draft.coordinatesLabel && (
-                    <button
-                      type="button"
-                      onClick={() => handleCoordinatesInputChange('')}
-                      disabled={isDetectingGeo || isAnalyzing}
-                      className="text-xs font-medium text-[#667080] hover:text-[#14181F] min-h-[32px] px-2 rounded-lg hover:bg-[#EFECE4] transition-colors disabled:opacity-50"
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={gpsEnabled}
+                    onClick={handleToggleGps}
+                    disabled={isDetectingGeo || isAnalyzing}
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-2 border transition-colors disabled:opacity-60 ${
+                      gpsEnabled
+                        ? 'bg-[#065F46] text-white border-[#065F46]'
+                        : 'bg-[#FFFFFF] text-[#14181F] border-[#C9C2B4] hover:bg-[#EFECE4]'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-4 rounded-full p-0.5 transition-colors inline-flex items-center ${
+                        gpsEnabled ? 'bg-[#34D399]' : 'bg-[#C9C2B4]'
+                      }`}
+                      aria-hidden="true"
                     >
-                      Clear
-                    </button>
-                  )}
+                      <span
+                        className={`w-3 h-3 rounded-full bg-white transition-transform ${
+                          gpsEnabled ? 'translate-x-3' : 'translate-x-0'
+                        }`}
+                      />
+                    </span>
+                    <span>{gpsEnabled ? 'GPS On' : 'Turn On GPS'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => void handleDetectLocation()}
                     disabled={isDetectingGeo || isAnalyzing}
-                    className="text-xs font-semibold text-[#9E2F10] hover:text-[#D9481E] inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#FDF0EB] hover:bg-[#FCE2D8] border border-[#F2B59D] transition-colors disabled:opacity-60"
+                    className="text-xs font-semibold text-[#9E2F10] hover:text-[#D9481E] inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg bg-[#FDF0EB] hover:bg-[#FCE2D8] border border-[#F2B59D] transition-colors disabled:opacity-60"
                   >
                     {isDetectingGeo ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -700,14 +805,26 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                 </div>
               </div>
 
-              <input
-                id="coords-input"
-                type="text"
-                value={draft.coordinatesLabel}
-                onChange={(e) => handleCoordinatesInputChange(e.target.value)}
-                placeholder='Click "Detect My Location" or enter lat, lng (e.g. 12.9716, 77.5946)'
-                className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[#FCFBF8] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:font-sans placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="coords-input"
+                  type="text"
+                  value={draft.coordinatesLabel}
+                  onChange={(e) => handleCoordinatesInputChange(e.target.value)}
+                  placeholder='Turn on GPS to auto-select your city, or enter lat, lng (e.g. 26.9124, 75.7873)'
+                  className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:font-sans placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                />
+                {draft.coordinatesLabel && (
+                  <button
+                    type="button"
+                    onClick={() => handleCoordinatesInputChange('')}
+                    disabled={isDetectingGeo || isAnalyzing}
+                    className="text-xs font-medium text-[#667080] hover:text-[#14181F] min-h-[42px] px-3 rounded-xl border border-[#E2DDD3] bg-[#FFFFFF] hover:bg-[#EFECE4] transition-colors disabled:opacity-50 shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
 
               {geoFeedback ? (
                 <div
@@ -734,8 +851,8 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
                 </div>
               ) : (
                 <p className="text-[11px] text-[#667080]">
-                  Your browser only checks GPS when you click &ldquo;Detect My Location&rdquo;. If
-                  left blank, the map pin defaults to the selected city center.
+                  Turning on GPS detects your live coordinates and automatically selects your city
+                  and ward. If left blank, the pin defaults to the selected city center.
                 </p>
               )}
             </div>

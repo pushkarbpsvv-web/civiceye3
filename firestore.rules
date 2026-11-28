@@ -142,7 +142,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
         && data.severity is string && data.severity in ['critical', 'high', 'medium', 'low']
         && data.status is string && data.status in ['Reported', 'Under Inspection', 'Repair Scheduled', 'Resolved']
-        && data.city is string && data.city in ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad', 'Pune', 'Chennai']
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 100
         && data.ward is string && data.ward.size() >= 1 && data.ward.size() <= 120
         && data.streetAddress is string && data.streetAddress.size() >= 2 && data.streetAddress.size() <= 220
         && data.coordinatesLabel is string && data.coordinatesLabel.size() >= 3 && data.coordinatesLabel.size() <= 80

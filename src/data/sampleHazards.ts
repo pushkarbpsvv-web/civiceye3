@@ -4,6 +4,23 @@ import type {
   IndianCity,
   SeverityLevel,
 } from '../types/hazard';
+import {
+  INDIAN_CITIES,
+  INDIAN_CITY_DIRECTORY,
+  findNearestKnownCity,
+  getCityInfo,
+  normalizeCityName,
+  type CityInfo,
+} from './indianCities';
+
+export {
+  INDIAN_CITIES,
+  INDIAN_CITY_DIRECTORY,
+  findNearestKnownCity,
+  getCityInfo,
+  normalizeCityName,
+  type CityInfo,
+};
 
 export interface CategoryInfo {
   id: HazardCategory;
@@ -75,81 +92,9 @@ export const HAZARD_CATEGORIES: CategoryInfo[] = [
 
 export const FEATURED_PHOTO_CATEGORIES = HAZARD_CATEGORIES.filter((c) => Boolean(c.sampleImage));
 
-export const INDIAN_CITIES: IndianCity[] = [
-  'Bengaluru',
-  'Mumbai',
-  'Delhi NCR',
-  'Hyderabad',
-  'Pune',
-  'Chennai',
-];
-
-export interface CityInfo {
-  civicBody: string;
-  powerUtility: string;
-  defaultWard: string;
-  sampleCoords: string;
-  lat: number;
-  lng: number;
-  zoom: number;
-}
-
-export const CITY_MUNICIPAL_CORPS: Record<IndianCity, CityInfo> = {
-  Bengaluru: {
-    civicBody: 'Bruhat Bengaluru Mahanagara Palike (BBMP)',
-    powerUtility: 'BESCOM (Bangalore Electricity Supply Company)',
-    defaultWard: 'Ward 112 · Domlur',
-    sampleCoords: '12.9718° N, 77.6412° E',
-    lat: 12.9716,
-    lng: 77.5946,
-    zoom: 12,
-  },
-  Mumbai: {
-    civicBody: 'Brihanmumbai Municipal Corporation (BMC)',
-    powerUtility: 'BEST / Adani Electricity Mumbai',
-    defaultWard: 'H/West Ward · Bandra West',
-    sampleCoords: '19.0596° N, 72.8295° E',
-    lat: 19.076,
-    lng: 72.8777,
-    zoom: 12,
-  },
-  'Delhi NCR': {
-    civicBody: 'Municipal Corporation of Delhi (MCD)',
-    powerUtility: 'BSES Rajdhani / Tata Power DDL',
-    defaultWard: 'Ward 144 · Lajpat Nagar',
-    sampleCoords: '28.5677° N, 77.2433° E',
-    lat: 28.6139,
-    lng: 77.209,
-    zoom: 12,
-  },
-  Hyderabad: {
-    civicBody: 'Greater Hyderabad Municipal Corporation (GHMC)',
-    powerUtility: 'TSSPDCL Electrical Circle',
-    defaultWard: 'Circle 18 · Jubilee Hills',
-    sampleCoords: '17.4326° N, 78.4071° E',
-    lat: 17.385,
-    lng: 78.4867,
-    zoom: 12,
-  },
-  Pune: {
-    civicBody: 'Pune Municipal Corporation (PMC)',
-    powerUtility: 'MSEDCL Pune Urban Division',
-    defaultWard: 'Ward 15 · Kothrud',
-    sampleCoords: '18.5074° N, 73.8077° E',
-    lat: 18.5204,
-    lng: 73.8567,
-    zoom: 12,
-  },
-  Chennai: {
-    civicBody: 'Greater Chennai Corporation (GCC)',
-    powerUtility: 'TANGEDCO Chennai Metro',
-    defaultWard: 'Zone 13 · Adyar',
-    sampleCoords: '13.0012° N, 80.2565° E',
-    lat: 13.0827,
-    lng: 80.2707,
-    zoom: 12,
-  },
-};
+export const CITY_MUNICIPAL_CORPS: Record<string, CityInfo> = Object.fromEntries(
+  INDIAN_CITY_DIRECTORY.map((entry) => [entry.name, getCityInfo(entry.name)])
+);
 
 export interface SeverityStyle {
   label: string;
@@ -209,7 +154,7 @@ export function getCategoryLabel(category: HazardCategory): string {
 }
 
 export function getRecommendedDepartment(city: IndianCity, category: HazardCategory): string {
-  const corps = CITY_MUNICIPAL_CORPS[city];
+  const corps = getCityInfo(city);
   if (category === 'exposed-wires') {
     return `${corps.powerUtility} — Emergency Line Safety`;
   }
@@ -482,7 +427,7 @@ export function generateComplaintLetterText(
   citizenName: string,
   citizenPhone: string
 ): string {
-  const corps = CITY_MUNICIPAL_CORPS[report.city];
+  const corps = getCityInfo(report.city, report.lat, report.lng);
   const categoryName = getCategoryLabel(report.category);
   const severityLabel = SEVERITY_STYLES[report.severity].label.toUpperCase();
   const senderName = citizenName.trim() || report.reporterName || 'Concerned Citizen';
