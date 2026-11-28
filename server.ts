@@ -204,8 +204,12 @@ function buildMapsDirectoryFallback(
     utilityOrHospitalQuery
   )}`;
 
+  const latDir = lat >= 0 ? 'N' : 'S';
+  const lngDir = lng >= 0 ? 'E' : 'W';
+  const formattedCoord = `${Math.abs(lat).toFixed(4)}° ${latDir}, ${Math.abs(lng).toFixed(4)}° ${lngDir}`;
+
   const summaryLines = [
-    `• Coordinates anchored at ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E near ${streetAddress} (${city}).`,
+    `• Coordinates anchored at ${formattedCoord} near ${streetAddress} (${city}).`,
     `• Nearest Civic Office: Use the Google Maps links below to route complaints to the closest ${info.civicBody} ward office.`,
     isElectrical
       ? `• Electrical Proximity Priority: Verify distance to the nearest ${info.utilityName} sub-station before approaching live conductors.`
@@ -326,6 +330,7 @@ async function startServer() {
       const city = sanitizeText(body.city, 80) || 'Bengaluru';
       const ward = sanitizeText(body.ward, 120) || 'Municipal Ward';
       const streetAddress = sanitizeText(body.streetAddress, 200) || 'Reported urban street';
+      const coordinatesLabel = sanitizeText(body.coordinatesLabel, 80);
       const citizenNotes = sanitizeText(body.citizenNotes, 400);
       const selectedCategory = sanitizeText(body.selectedCategory, 40) || 'auto';
 
@@ -341,7 +346,7 @@ async function startServer() {
       }
 
       const promptText = [
-        `Inspect the uploaded photograph from ${streetAddress} (${ward}, ${city}, India).`,
+        `Inspect the uploaded photograph from ${streetAddress} (${ward}, ${city}, India)${coordinatesLabel ? ` at GPS coordinates ${coordinatesLabel}` : ''}.`,
         citizenNotes ? `Citizen notes: "${citizenNotes}".` : '',
         selectedCategory !== 'auto'
           ? `Citizen suggested category: "${selectedCategory}". Still verify directly from the visual evidence in the photo.`

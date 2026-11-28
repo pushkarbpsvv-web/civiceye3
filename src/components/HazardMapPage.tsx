@@ -43,7 +43,8 @@ type SeverityGroupFilter = 'all' | 'high-risk' | 'lower-risk';
 
 const INDIA_OVERVIEW_CENTER = { lat: 21.1458, lng: 79.0882 };
 const INDIA_OVERVIEW_ZOOM = 5;
-const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
+const GOOGLE_MAPS_API_KEY =
+  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
 
 const STATUS_OPTIONS: HazardStatus[] = [
   'Reported',
@@ -125,20 +126,20 @@ function HazardAdvancedMarker({
 
       {isInfoOpen && marker && (
         <InfoWindow anchor={marker} maxWidth={260} onCloseClick={onCloseInfo}>
-          <div className="space-y-1.5 text-slate-900 pr-1">
-            <p className="text-[11px] font-mono text-slate-500 m-0">
+          <div className="space-y-1.5 text-[#14181F] pr-1">
+            <p className="text-[11px] font-mono text-[#667080] m-0">
               {report.id} · {report.city}
             </p>
-            <p className="font-semibold text-sm text-slate-900 m-0 leading-snug">
+            <p className="font-semibold text-sm text-[#14181F] m-0 leading-snug">
               {report.title}
             </p>
-            <p className="text-xs text-slate-600 m-0">{report.streetAddress}</p>
+            <p className="text-xs text-[#464E5B] m-0">{report.streetAddress}</p>
             <div className="pt-1 flex items-center justify-between gap-2">
               <span
                 className={`text-[11px] font-semibold ${
                   report.severity === 'critical' || report.severity === 'high'
-                    ? 'text-red-700'
-                    : 'text-amber-700'
+                    ? 'text-[#991B1B]'
+                    : 'text-[#8F5908]'
                 }`}
               >
                 {SEVERITY_STYLES[report.severity].label} Severity
@@ -146,7 +147,7 @@ function HazardAdvancedMarker({
               <button
                 type="button"
                 onClick={onInspect}
-                className="text-xs font-semibold text-orange-700 underline"
+                className="text-xs font-semibold text-[#9E2F10] hover:text-[#D9481E] underline"
               >
                 Details
               </button>
@@ -185,13 +186,14 @@ function MapCanvasContent({
 
   if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-100 text-slate-700 space-y-2">
-        <MapPin className="w-6 h-6 text-slate-500" aria-hidden="true" />
-        <p className="text-sm font-semibold text-slate-900">
+      <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EFECE4] text-[#464E5B] space-y-2">
+        <MapPin className="w-6 h-6 text-[#667080]" aria-hidden="true" />
+        <p className="text-sm font-semibold text-[#14181F]">
           Google Maps could not be loaded right now
         </p>
-        <p className="text-xs text-slate-600 max-w-sm">
-          You can still browse pinned hazard reports and inspect AI assessments from the panel on the right.
+        <p className="text-xs text-[#464E5B] max-w-sm">
+          You can still browse pinned hazard reports and inspect AI assessments from the panel on
+          the right.
         </p>
       </div>
     );
@@ -288,22 +290,25 @@ export function HazardMapPage({
 
   return (
     <div className="space-y-6 pb-10">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
+      {/* Editorial Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DDD3] pb-6">
+        <div className="space-y-2">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#9E2F10]">
+            Public Ward Ledger · Live Map
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.025em] text-[#14181F]">
             Public Hazard Map
           </h1>
-          <p className="text-sm text-slate-600">
-            Interactive Google Map of reported hazards across Indian cities. Tap any pin to inspect
-            severity and municipal routing.
+          <p className="text-sm sm:text-base text-[#464E5B] max-w-2xl">
+            Interactive Google Map of reported hazards across Indian cities. Select any pin to
+            inspect severity, coordinates, and municipal routing.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => onNavigate('report')}
-          className="min-h-[42px] px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap shrink-0"
+          className="min-h-[44px] px-4 py-2.5 bg-[#D9481E] hover:bg-[#B83914] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#D9481E]"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Add New Hazard Pin</span>
@@ -311,16 +316,16 @@ export function HazardMapPage({
       </div>
 
       {/* Filters & Color Legend Bar */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+      <section className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
         {/* City Quick-Jump Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="px-4 py-3 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center gap-2 overflow-x-auto">
           <button
             type="button"
             onClick={() => setCityFilter('All')}
-            className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
               cityFilter === 'All'
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-[#14181F] text-white'
+                : 'bg-[#EFECE4] text-[#464E5B] hover:bg-[#E2DDD3] hover:text-[#14181F]'
             }`}
           >
             All India ({hazards.length})
@@ -333,10 +338,10 @@ export function HazardMapPage({
                 key={city}
                 type="button"
                 onClick={() => setCityFilter(city)}
-                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   active
-                    ? 'bg-orange-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#D9481E] text-white'
+                    : 'bg-[#EFECE4] text-[#464E5B] hover:bg-[#E2DDD3] hover:text-[#14181F]'
                 }`}
               >
                 {city} ({count})
@@ -345,17 +350,17 @@ export function HazardMapPage({
           })}
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+        <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Severity & Category Filters */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center p-1 bg-[#EFECE4] border border-[#E2DDD3] rounded-xl">
               <button
                 type="button"
                 onClick={() => setSeverityFilter('all')}
-                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                   severityFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#FFFFFF] text-[#14181F] border border-[#E2DDD3]'
+                    : 'text-[#464E5B] hover:text-[#14181F]'
                 }`}
               >
                 All Severities
@@ -363,10 +368,10 @@ export function HazardMapPage({
               <button
                 type="button"
                 onClick={() => setSeverityFilter('high-risk')}
-                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                   severityFilter === 'high-risk'
-                    ? 'bg-white text-red-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#FFFFFF] text-[#991B1B] border border-[#E5A4A4]'
+                    : 'text-[#464E5B] hover:text-[#14181F]'
                 }`}
               >
                 High-Severity ({highRiskCount})
@@ -374,10 +379,10 @@ export function HazardMapPage({
               <button
                 type="button"
                 onClick={() => setSeverityFilter('lower-risk')}
-                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap tabular-nums ${
                   severityFilter === 'lower-risk'
-                    ? 'bg-white text-amber-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#FFFFFF] text-[#8F5908] border border-[#E5C97B]'
+                    : 'text-[#464E5B] hover:text-[#14181F]'
                 }`}
               >
                 Lower-Severity ({lowerRiskCount})
@@ -388,7 +393,7 @@ export function HazardMapPage({
               aria-label="Filter by hazard category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as HazardCategory | 'all')}
-              className="min-h-[38px] px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-600"
+              className="min-h-[42px] px-3 py-1.5 text-xs font-semibold bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
             >
               <option value="all">All Hazard Types</option>
               {HAZARD_CATEGORIES.map((cat) => (
@@ -400,7 +405,7 @@ export function HazardMapPage({
           </div>
 
           {/* Explicit Map Pin Color Legend */}
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-[#464E5B]">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <span
                 className="w-3.5 h-3.5 rounded-full bg-red-600 border border-red-900 inline-flex items-center justify-center text-[9px] font-bold text-white"
@@ -426,8 +431,8 @@ export function HazardMapPage({
       {/* Main Map + Inspector Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Google Maps Platform Interactive Map */}
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden isolate relative z-0">
-          <div className="h-[420px] sm:h-[500px] lg:h-[560px] w-full bg-slate-100">
+        <section className="lg:col-span-8 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden isolate relative z-0">
+          <div className="h-[420px] sm:h-[500px] lg:h-[560px] w-full bg-[#EFECE4]">
             {GOOGLE_MAPS_API_KEY ? (
               <APIProvider
                 apiKey={GOOGLE_MAPS_API_KEY}
@@ -446,24 +451,25 @@ export function HazardMapPage({
                 />
               </APIProvider>
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-slate-100 text-slate-700 space-y-2">
-                <MapPin className="w-6 h-6 text-slate-500" aria-hidden="true" />
-                <p className="text-sm font-semibold text-slate-900">
+              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EFECE4] text-[#464E5B] space-y-2">
+                <MapPin className="w-6 h-6 text-[#667080]" aria-hidden="true" />
+                <p className="text-sm font-semibold text-[#14181F]">
                   Google Maps API key unavailable
                 </p>
-                <p className="text-xs text-slate-600 max-w-sm">
-                  Use the report list on the right to review hazard coordinates, AI assessments, and complaint letters.
+                <p className="text-xs text-[#464E5B] max-w-sm">
+                  Use the report list on the right to review hazard coordinates, AI assessments, and
+                  complaint letters.
                 </p>
               </div>
             )}
           </div>
         </section>
 
-        {/* Right Detail Panel */}
+        {/* Right Detail & Pinned Ledger Panel */}
         <aside className="lg:col-span-4 space-y-4">
           {activeReport ? (
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="aspect-[16/10] bg-slate-100">
+            <div className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+              <div className="aspect-[16/10] bg-[#EFECE4]">
                 <HazardPhoto
                   src={activeReport.imageUrl}
                   alt={activeReport.title}
@@ -474,36 +480,40 @@ export function HazardMapPage({
               <div className="p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <SeverityBadge severity={activeReport.severity} />
-                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                  <span className="font-mono text-xs text-[#667080] tabular-nums">
                     {activeReport.id}
                   </span>
                 </div>
 
                 <div>
-                  <h2 className="font-display font-bold text-lg text-slate-900 leading-snug">
+                  <h2 className="font-display font-bold text-lg text-[#14181F] leading-snug">
                     {activeReport.title}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-[#464E5B] font-medium mt-1">
                     {getCategoryLabel(activeReport.category)} · {activeReport.ward} ·{' '}
                     {activeReport.city}
                   </p>
                 </div>
 
-                <div className="text-xs text-slate-600 space-y-1.5 pt-2 border-t border-slate-100">
-                  <p className="font-medium text-slate-800">{activeReport.streetAddress}</p>
-                  <p className="font-mono text-slate-500">{activeReport.coordinatesLabel}</p>
-                  <p>{activeReport.analysis.summary}</p>
+                <div className="text-xs text-[#464E5B] space-y-1.5 pt-3 border-t border-[#EFECE4]">
+                  <p className="font-semibold text-[#14181F]">{activeReport.streetAddress}</p>
+                  <p className="font-mono text-[#667080] tabular-nums">
+                    {activeReport.coordinatesLabel}
+                  </p>
+                  <p className="leading-relaxed">{activeReport.analysis.summary}</p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                <div className="p-3.5 rounded-xl bg-[#FCFBF8] border border-[#E2DDD3] text-xs space-y-2.5">
                   <div>
-                    <p className="text-slate-500">Assigned Department</p>
-                    <p className="font-semibold text-slate-900 mt-0.5">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#667080]">
+                      Assigned Department
+                    </p>
+                    <p className="font-semibold text-[#14181F] mt-0.5">
                       {activeReport.analysis.recommendedDepartment}
                     </p>
                   </div>
-                  <div className="pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Status</span>
+                  <div className="pt-2 border-t border-[#E2DDD3] flex items-center justify-between gap-2">
+                    <span className="text-[#667080] font-medium">Status</span>
                     {isOwnerOfActive && onUpdateHazardStatus && activeReport.status !== 'Resolved' ? (
                       <select
                         aria-label="Update hazard repair status"
@@ -514,7 +524,7 @@ export function HazardMapPage({
                             e.target.value as HazardStatus
                           )
                         }
-                        className="px-2 py-1 text-xs font-semibold bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-600"
+                        className="px-2.5 py-1 text-xs font-semibold bg-[#FFFFFF] border border-[#C9C2B4] rounded-lg text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
                       >
                         {STATUS_OPTIONS.map((st) => (
                           <option key={st} value={st}>
@@ -523,7 +533,7 @@ export function HazardMapPage({
                         ))}
                       </select>
                     ) : (
-                      <span className="font-semibold text-slate-800">{activeReport.status}</span>
+                      <span className="font-semibold text-[#14181F]">{activeReport.status}</span>
                     )}
                   </div>
                 </div>
@@ -532,7 +542,7 @@ export function HazardMapPage({
                   <button
                     type="button"
                     onClick={() => onInspectHazard(activeReport, 'analysis')}
-                    className="min-h-[42px] px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5"
+                    className="min-h-[42px] px-3 py-2 bg-[#14181F] hover:bg-[#2A313D] text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>AI Analysis</span>
@@ -540,7 +550,7 @@ export function HazardMapPage({
                   <button
                     type="button"
                     onClick={() => onInspectHazard(activeReport, 'letter')}
-                    className="min-h-[42px] px-3 py-2 bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5"
+                    className="min-h-[42px] px-3 py-2 bg-[#D9481E] hover:bg-[#B83914] text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Complaint Letter</span>
@@ -549,51 +559,54 @@ export function HazardMapPage({
               </div>
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">
-              <MapPin className="w-6 h-6 text-slate-400 mx-auto" aria-hidden="true" />
-              <p className="text-sm font-semibold text-slate-800">No hazards match this filter</p>
-              <p className="text-xs text-slate-500">
+            <div className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl p-6 text-center space-y-2">
+              <MapPin className="w-6 h-6 text-[#667080] mx-auto" aria-hidden="true" />
+              <p className="text-sm font-semibold text-[#14181F]">No hazards match this filter</p>
+              <p className="text-xs text-[#464E5B]">
                 Try selecting &ldquo;All India&rdquo; or resetting the severity filter.
               </p>
             </div>
           )}
 
-          {/* Scrollable Quick Pin List */}
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h3 className="font-display font-semibold text-sm text-slate-900">
+          {/* Scrollable Quick Pin Ledger */}
+          <div className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#E2DDD3] bg-[#FCFBF8] flex items-center justify-between">
+              <h3 className="font-display font-semibold text-sm text-[#14181F] tabular-nums">
                 Pinned Reports ({filteredHazards.length})
               </h3>
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#667080]">
+                Select pin
+              </span>
             </div>
-            <div className="divide-y divide-slate-100 max-h-[260px] overflow-y-auto">
+            <div className="divide-y divide-[#EFECE4] max-h-[260px] overflow-y-auto">
               {filteredHazards.map((item) => {
                 const isSelected = activeReport?.id === item.id;
-                const isRed = item.severity === 'critical' || item.severity === 'high';
+                const sevStyle = SEVERITY_STYLES[item.severity];
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectMarker(item.id)}
                     className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors min-h-[56px] ${
-                      isSelected ? 'bg-orange-50' : 'hover:bg-slate-50'
+                      isSelected ? 'bg-[#FDF0EB]' : 'hover:bg-[#FCFBF8]'
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">
+                      <p
+                        className={`text-xs font-semibold truncate ${
+                          isSelected ? 'text-[#9E2F10]' : 'text-[#14181F]'
+                        }`}
+                      >
                         {item.title}
                       </p>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      <p className="text-[11px] text-[#667080] truncate mt-0.5">
                         {item.city} · {item.ward}
                       </p>
                     </div>
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${
-                        isRed
-                          ? 'bg-red-50 text-red-700 border-red-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
+                      className={`text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${sevStyle.badgeClass}`}
                     >
-                      {SEVERITY_STYLES[item.severity].label}
+                      {sevStyle.label}
                     </span>
                   </button>
                 );

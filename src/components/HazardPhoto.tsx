@@ -18,12 +18,12 @@ export function HazardPhoto({ src, alt, title, className = '' }: HazardPhotoProp
   if (!src || hasError) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-slate-100 text-slate-500 p-6 text-center ${className}`}
+        className={`flex flex-col items-center justify-center bg-[#EFECE4] text-[#464E5B] p-6 text-center ${className}`}
         role="img"
         aria-label={alt}
       >
-        <CameraOff className="w-8 h-8 mb-2 text-slate-400" aria-hidden="true" />
-        <p className="text-xs font-medium text-slate-600 max-w-[20ch]">
+        <CameraOff className="w-7 h-7 mb-2 text-[#667080]" aria-hidden="true" />
+        <p className="text-xs font-medium text-[#464E5B] max-w-[22ch]">
           {title || 'Civic hazard photograph unavailable'}
         </p>
       </div>

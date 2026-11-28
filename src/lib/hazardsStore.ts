@@ -12,6 +12,7 @@ import {
 import type { User } from 'firebase/auth';
 import { db } from './firebase';
 import { OperationType, handleFirestoreError } from './firestoreErrors';
+import { formatCoordinatesLabel, isValidLatitude, isValidLongitude } from './location';
 import type { HazardReport, HazardStatus } from '../types/hazard';
 
 /**
@@ -107,8 +108,14 @@ export function subscribeToPublicHazards(
             ward: String(data.ward ?? ''),
             streetAddress: String(data.streetAddress ?? ''),
             coordinatesLabel: String(data.coordinatesLabel ?? ''),
-            lat: Number(data.lat ?? 12.9716),
-            lng: Number(data.lng ?? 77.5946),
+            lat:
+              typeof data.lat === 'number' && isValidLatitude(data.lat)
+                ? data.lat
+                : 12.9716,
+            lng:
+              typeof data.lng === 'number' && isValidLongitude(data.lng)
+                ? data.lng
+                : 77.5946,
             imageUrl: String(data.imageUrl ?? ''),
             reportedAt: String(data.reportedAt ?? ''),
             reporterName: String(data.reporterName ?? 'Citizen Reporter'),
@@ -162,7 +169,11 @@ export async function saveHazardToFirestore(
     city: report.city,
     ward: clampString(report.ward, 120, 'Municipal Ward'),
     streetAddress: clampString(report.streetAddress, 220, 'Urban Street'),
-    coordinatesLabel: clampString(report.coordinatesLabel, 80, '12.9716° N, 77.5946° E'),
+    coordinatesLabel: clampString(
+      report.coordinatesLabel,
+      80,
+      formatCoordinatesLabel(Number(report.lat), Number(report.lng))
+    ),
     lat: Number(report.lat),
     lng: Number(report.lng),
     imageUrl: compactImg,

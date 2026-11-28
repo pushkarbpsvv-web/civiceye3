@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Camera,
   Check,
+  CheckCircle2,
   Loader2,
   LocateFixed,
   ShieldAlert,
@@ -15,6 +16,12 @@ import {
   HAZARD_CATEGORIES,
   INDIAN_CITIES,
 } from '../data/sampleHazards';
+import {
+  GeolocationLookupError,
+  detectCurrentBrowserLocation,
+  formatCoordinatesLabel,
+  parseCoordinatesInput,
+} from '../lib/location';
 import type { HazardCategory, IndianCity, ReportDraft } from '../types/hazard';
 import { HazardPhoto } from './HazardPhoto';
 
@@ -22,6 +29,11 @@ interface ReportPageProps {
   draft: ReportDraft;
   onUpdateDraft: (updater: (prev: ReportDraft) => ReportDraft) => void;
   onRunAnalysis: () => Promise<void>;
+}
+
+interface GeoFeedback {
+  tone: 'detecting' | 'success' | 'timeout' | 'error';
+  message: string;
 }
 
 /**
@@ -70,7 +82,8 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [geoStatus, setGeoStatus] = useState<string | null>(null);
+  const [isDetectingGeo, setIsDetectingGeo] = useState(false);
+  const [geoFeedback, setGeoFeedback] = useState<GeoFeedback | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -181,42 +194,75 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
   };
 
   const handleCityChange = (city: IndianCity) => {
-    const info = CITY_MUNICIPAL_CORPS[city];
     onUpdateDraft((prev) => ({
       ...prev,
       city,
-      ward: info.defaultWard,
-      coordinatesLabel: info.sampleCoords,
     }));
   };
 
-  const handleDetectLocation = () => {
-    setGeoStatus('Checking GPS coordinates...');
-    if (!navigator.geolocation) {
-      setGeoStatus('GPS unavailable in browser — using sample ward coordinates.');
-      return;
-    }
+  const handleDetectLocation = async () => {
+    if (isDetectingGeo) return;
+    setValidationError(null);
+    setIsDetectingGeo(true);
+    setGeoFeedback({
+      tone: 'detecting',
+      message: 'Detecting your current GPS location via browser geolocation...',
+    });
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = position.coords.latitude.toFixed(4);
-        const lng = position.coords.longitude.toFixed(4);
-        onUpdateDraft((prev) => ({
-          ...prev,
-          coordinatesLabel: `${lat}° N, ${lng}° E`,
-        }));
-        setGeoStatus(`GPS locked: ${lat}° N, ${lng}° E`);
-      },
-      () => {
-        const fallback = CITY_MUNICIPAL_CORPS[draft.city].sampleCoords;
-        onUpdateDraft((prev) => ({
-          ...prev,
-          coordinatesLabel: fallback,
-        }));
-        setGeoStatus('Location permission skipped — filled sample city coordinates.');
-      },
-      { timeout: 6000 }
-    );
+    try {
+      const result = await detectCurrentBrowserLocation({
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      });
+      const formatted = formatCoordinatesLabel(result.lat, result.lng);
+
+      onUpdateDraft((prev) => ({
+        ...prev,
+        lat: result.lat,
+        lng: result.lng,
+        coordinatesLabel: formatted,
+        coordinateSource: 'gps',
+        gpsAccuracyMeters: result.accuracyMeters,
+      }));
+
+      const accuracySuffix =
+        typeof result.accuracyMeters === 'number'
+          ? ` (±${result.accuracyMeters} m accuracy)`
+          : '';
+      setGeoFeedback({
+        tone: 'success',
+        message: `GPS location detected${accuracySuffix}: ${formatted}. Enter your street/landmark below so your municipal report stays accurate.`,
+      });
+    } catch (err) {
+      const code = err instanceof GeolocationLookupError ? err.code : 'UNKNOWN';
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to detect your GPS location. Please enter coordinates manually.';
+
+      setGeoFeedback({
+        tone: code === 'TIMEOUT' ? 'timeout' : 'error',
+        message,
+      });
+    } finally {
+      setIsDetectingGeo(false);
+    }
+  };
+
+  const handleCoordinatesInputChange = (value: string) => {
+    if (validationError) setValidationError(null);
+    if (geoFeedback) setGeoFeedback(null);
+
+    const parsed = parseCoordinatesInput(value);
+    onUpdateDraft((prev) => ({
+      ...prev,
+      coordinatesLabel: value,
+      lat: parsed?.lat,
+      lng: parsed?.lng,
+      coordinateSource: value.trim() ? 'manual' : 'unset',
+      gpsAccuracyMeters: undefined,
+    }));
   };
 
   const handleSubmitForAnalysis = async (event: React.FormEvent) => {
@@ -227,6 +273,12 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
     }
     if (!draft.streetAddress.trim()) {
       setValidationError('Please enter a nearby street name or landmark.');
+      return;
+    }
+    if (draft.coordinatesLabel.trim() && !parseCoordinatesInput(draft.coordinatesLabel)) {
+      setValidationError(
+        'Please enter valid latitude and longitude (e.g. 12.9716, 77.5946), click "Detect My Location", or clear the coordinates field.'
+      );
       return;
     }
 
@@ -247,417 +299,552 @@ export function ReportPage({ draft, onUpdateDraft, onRunAnalysis }: ReportPagePr
 
   return (
     <form onSubmit={handleSubmitForAnalysis} className="space-y-8 pb-10">
-      <div className="space-y-2">
-        <p className="text-xs font-semibold text-orange-700">Step 1 of 3 · Evidence & Location</p>
-        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
-          Report a Civic Hazard
-        </h1>
-        <p className="text-sm sm:text-base text-slate-600 max-w-2xl">
-          Upload any street photo or take one with your camera. Gemini Vision AI inspects the image
-          to identify potholes, exposed wires, garbage dumps, broken streetlights, or open
-          manholes and determines severity.
+      {/* Editorial Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#E2DDD3] pb-6">
+        <div className="space-y-2">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#9E2F10]">
+            Step 1 of 3 · Field Evidence &amp; Location
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.025em] text-[#14181F]">
+            Report a Civic Hazard
+          </h1>
+          <p className="text-sm sm:text-base text-[#464E5B] max-w-2xl leading-relaxed">
+            Upload a street photograph or capture one live. Gemini Vision inspects the scene to
+            classify the hazard, estimate severity, and draft a complaint for your review.
+          </p>
+        </div>
+
+        <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#667080] shrink-0">
+          <span className="text-[#9E2F10] font-bold">*</span> Required before AI triage
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Photo Upload & Camera Capture */}
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display font-semibold text-lg text-slate-900">
-              1. Hazard Photograph
-            </h2>
-            {draft.imageUrl && !cameraActive && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left Column: Photo Upload, Live Camera & Quick Samples */}
+        <section className="lg:col-span-6 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
+                01
+              </span>
+              <h2 className="font-display font-semibold text-base sm:text-lg text-[#14181F] truncate">
+                Hazard Photograph <span className="text-[#9E2F10]">*</span>
+              </h2>
+            </div>
+
+            {draft.imageUrl && !cameraActive ? (
               <button
                 type="button"
                 onClick={() =>
                   onUpdateDraft((prev) => ({ ...prev, imageUrl: '', imageName: '' }))
                 }
-                className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 min-h-[36px] px-2"
+                className="text-xs font-semibold text-[#464E5B] hover:text-[#14181F] inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg hover:bg-[#EFECE4] transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Clear photo</span>
               </button>
+            ) : (
+              <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#667080] shrink-0">
+                Required
+              </span>
             )}
           </div>
 
-          {/* Live Camera Viewfinder */}
-          {cameraActive ? (
-            <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden bg-slate-950 aspect-[4/3] border border-slate-300">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={capturePhotoFromCamera}
-                  className="flex-1 min-h-[44px] px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2"
-                >
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                  <span>Capture Photo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="min-h-[44px] px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold rounded-xl"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : draft.imageUrl ? (
-            <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3]">
-                <HazardPhoto
-                  src={draft.imageUrl}
-                  alt="Selected civic hazard preview"
-                  title="Selected hazard photo"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <p className="text-xs text-slate-500 font-mono truncate">
-                Attached: {draft.imageName || 'street_hazard_photo.jpg'}
-              </p>
-            </div>
-          ) : (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              role="button"
-              tabIndex={0}
-              className="border-2 border-dashed border-slate-300 hover:border-orange-400 bg-slate-50 rounded-xl p-8 text-center cursor-pointer transition-colors space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600"
-            >
-              <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 mx-auto flex items-center justify-center text-slate-700">
-                <Upload className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-slate-900">
-                  Tap to upload a street hazard photo
-                </p>
-                <p className="text-xs text-slate-500">
-                  Supports JPG, PNG, or WebP from your phone gallery or computer
-                </p>
-              </div>
-            </div>
-          )}
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-            className="hidden"
-            aria-label="Upload hazard photograph"
-          />
-
-          {/* Upload & Live Camera Buttons */}
-          {!cameraActive && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Upload Photo</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={startCamera}
-                className="min-h-[44px] px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Open Camera</span>
-              </button>
-            </div>
-          )}
-
-          {cameraError && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
-              <span>{cameraError}</span>
-            </div>
-          )}
-
-          {/* Quick Sample Street Photos for Easy Testing */}
-          <div className="pt-3 border-t border-slate-200 space-y-2.5">
-            <p className="text-xs font-semibold text-slate-700">
-              Quick test: choose a sample Indian street photo
-            </p>
-            <div className="grid grid-cols-5 gap-2">
-              {FEATURED_PHOTO_CATEGORIES.map((cat) => {
-                const isSelected = draft.imageUrl === cat.sampleImage;
-                return (
+          <div className="p-5 sm:p-6 space-y-5">
+            {/* Live Camera Viewfinder / Photo Preview / Upload Dropzone */}
+            {cameraActive ? (
+              <div className="space-y-3">
+                <div className="relative rounded-xl overflow-hidden bg-[#14181F] aspect-[4/3] border border-[#C9C2B4]">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="flex items-center gap-3">
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => {
-                      stopCamera();
-                      onUpdateDraft((prev) => ({
-                        ...prev,
-                        imageUrl: cat.sampleImage,
-                        imageName: `${cat.id}_sample.jpg`,
-                        selectedCategory: 'auto',
-                      }));
-                      setValidationError(null);
-                    }}
-                    title={`Test AI Vision on sample ${cat.label} photo`}
-                    className={`relative rounded-lg overflow-hidden aspect-square border-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600 ${
-                      isSelected ? 'border-orange-600' : 'border-slate-200 hover:border-slate-400'
-                    }`}
+                    onClick={capturePhotoFromCamera}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 bg-[#D9481E] hover:bg-[#B83914] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
                   >
-                    <HazardPhoto
-                      src={cat.sampleImage}
-                      alt={cat.label}
-                      className="w-full h-full object-cover"
-                    />
-                    {isSelected && (
-                      <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-orange-600 text-white flex items-center justify-center">
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                      </span>
-                    )}
+                    <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Capture Photo</span>
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="min-h-[44px] px-4 py-2.5 bg-[#EFECE4] hover:bg-[#E2DDD3] text-[#14181F] text-sm font-semibold rounded-xl transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : draft.imageUrl ? (
+              <div className="space-y-2.5">
+                <div className="relative rounded-xl overflow-hidden border border-[#E2DDD3] bg-[#EFECE4] aspect-[4/3]">
+                  <HazardPhoto
+                    src={draft.imageUrl}
+                    alt="Selected civic hazard preview"
+                    title="Selected hazard photo"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-[#FCFBF8] border border-[#E2DDD3] flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#14181F] shrink-0">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#D9481E]" aria-hidden="true" />
+                    <span>Photo ready</span>
+                  </span>
+                  <span className="font-mono text-[#667080] truncate">
+                    {draft.imageName || 'street_hazard_photo.jpg'}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                className="border-2 border-dashed border-[#C9C2B4] hover:border-[#D9481E] bg-[#FCFBF8] hover:bg-[#FDF0EB]/40 rounded-xl p-8 text-center cursor-pointer transition-colors space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9481E]"
+              >
+                <div className="w-12 h-12 rounded-xl bg-[#FFFFFF] border border-[#E2DDD3] mx-auto flex items-center justify-center text-[#14181F]">
+                  <Upload className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[#14181F]">
+                    Tap to upload a street hazard photo
+                  </p>
+                  <p className="text-xs text-[#667080]">
+                    Supports JPG, PNG, or WebP from your phone gallery or computer
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+              aria-label="Upload hazard photograph"
+            />
+
+            {/* Upload & Live Camera Buttons */}
+            {!cameraActive && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[44px] px-4 py-2.5 bg-[#14181F] hover:bg-[#2A313D] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{draft.imageUrl ? 'Replace Photo' : 'Upload Photo'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={startCamera}
+                  className="min-h-[44px] px-4 py-2.5 bg-[#FFFFFF] hover:bg-[#EFECE4] text-[#14181F] border border-[#C9C2B4] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Camera className="w-4 h-4 shrink-0 text-[#464E5B]" aria-hidden="true" />
+                  <span>Open Camera</span>
+                </button>
+              </div>
+            )}
+
+            {cameraError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#FEF7DF] border border-[#E5C97B] text-xs text-[#7C4D07] flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#8F5908]" aria-hidden="true" />
+                <span>{cameraError}</span>
+              </div>
+            )}
+
+            {/* Quick Sample Street Photos for Easy Testing */}
+            <div className="pt-4 border-t border-[#E2DDD3] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#14181F]">
+                  Try a sample Indian street photo
+                </p>
+                <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#667080]">
+                  Test mode
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {FEATURED_PHOTO_CATEGORIES.map((cat) => {
+                  const isSelected = draft.imageUrl === cat.sampleImage;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        stopCamera();
+                        onUpdateDraft((prev) => ({
+                          ...prev,
+                          imageUrl: cat.sampleImage,
+                          imageName: `${cat.id}_sample.jpg`,
+                          selectedCategory: 'auto',
+                        }));
+                        setValidationError(null);
+                      }}
+                      title={`Test AI Vision on sample ${cat.label} photo`}
+                      className={`group text-left rounded-xl overflow-hidden border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9481E] ${
+                        isSelected
+                          ? 'border-[#D9481E] bg-[#FDF0EB]'
+                          : 'border-[#E2DDD3] bg-[#FCFBF8] hover:border-[#C9C2B4]'
+                      }`}
+                    >
+                      <div className="relative aspect-[4/3] w-full bg-[#EFECE4] overflow-hidden">
+                        <HazardPhoto
+                          src={cat.sampleImage}
+                          alt={cat.label}
+                          className="w-full h-full object-cover"
+                        />
+                        {isSelected && (
+                          <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#D9481E] text-white flex items-center justify-center">
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`block px-1.5 py-1 text-[10px] font-medium truncate text-center ${
+                          isSelected ? 'text-[#9E2F10] font-semibold' : 'text-[#464E5B]'
+                        }`}
+                      >
+                        {cat.shortLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Right Column: Category, City, Ward & Address */}
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <h2 className="font-display font-semibold text-lg text-slate-900">
-            2. Hazard Type & Location
-          </h2>
-
-          {/* Hazard Type Selector */}
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-slate-800">
-              Hazard Category (or leave on Auto-Detect)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateDraft((prev) => ({ ...prev, selectedCategory: 'auto' }))
-                }
-                className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                  draft.selectedCategory === 'auto'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                Auto-Detect (Gemini AI)
-              </button>
-              {HAZARD_CATEGORIES.map((cat) => {
-                const active = draft.selectedCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateDraft((prev) => ({
-                        ...prev,
-                        selectedCategory: cat.id as HazardCategory,
-                      }))
-                    }
-                    className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-orange-600 text-white border-orange-600'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    {cat.shortLabel}
-                  </button>
-                );
-              })}
+        {/* Right Column: Category, City, Ward, Address & AI Submission */}
+        <section className="lg:col-span-6 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
+                02
+              </span>
+              <h2 className="font-display font-semibold text-base sm:text-lg text-[#14181F] truncate">
+                Hazard Type &amp; Location
+              </h2>
             </div>
+            <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#667080] shrink-0">
+              Ward Routing
+            </span>
           </div>
 
-          {/* Indian City & Ward */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="city-select" className="block text-sm font-medium text-slate-800">
-                City
-              </label>
-              <select
-                id="city-select"
-                value={draft.city}
-                onChange={(e) => handleCityChange(e.target.value as IndianCity)}
-                className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-              >
-                {INDIAN_CITIES.map((city) => (
-                  <option key={city} value={city}>
-                    {city}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="ward-input" className="block text-sm font-medium text-slate-800">
-                Municipal Ward / Zone
-              </label>
-              <input
-                id="ward-input"
-                type="text"
-                value={draft.ward}
-                onChange={(e) =>
-                  onUpdateDraft((prev) => ({ ...prev, ward: e.target.value }))
-                }
-                placeholder="e.g. Ward 112 · Domlur"
-                className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-              />
-            </div>
-          </div>
-
-          {/* Street / Landmark */}
-          <div className="space-y-1.5">
-            <label htmlFor="street-input" className="block text-sm font-medium text-slate-800">
-              Street Name & Nearby Landmark
-            </label>
-            <input
-              id="street-input"
-              type="text"
-              value={draft.streetAddress}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({ ...prev, streetAddress: e.target.value }))
-              }
-              placeholder="e.g. 12th Main Road opposite Metro Pillar 48"
-              className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-            />
-          </div>
-
-          {/* GPS Coordinates */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="coords-input" className="block text-sm font-medium text-slate-800">
-                Coordinates
-              </label>
-              <button
-                type="button"
-                onClick={handleDetectLocation}
-                className="text-xs font-semibold text-orange-700 hover:text-orange-800 inline-flex items-center gap-1 min-h-[32px]"
-              >
-                <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Detect GPS</span>
-              </button>
-            </div>
-            <input
-              id="coords-input"
-              type="text"
-              value={draft.coordinatesLabel}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({ ...prev, coordinatesLabel: e.target.value }))
-              }
-              className="w-full min-h-[44px] px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-orange-600"
-            />
-            {geoStatus && <p className="text-xs text-slate-500">{geoStatus}</p>}
-          </div>
-
-          {/* Citizen Notes */}
-          <div className="space-y-1.5">
-            <label htmlFor="notes-input" className="block text-sm font-medium text-slate-800">
-              Additional Context (Optional)
-            </label>
-            <textarea
-              id="notes-input"
-              rows={3}
-              value={draft.citizenNotes}
-              onChange={(e) =>
-                onUpdateDraft((prev) => ({ ...prev, citizenNotes: e.target.value }))
-              }
-              placeholder="Mention traffic impact, nearby school/hospital, or waterlogging risk..."
-              className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-            />
-          </div>
-
-          {validationError && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" aria-hidden="true" />
-              <span>{validationError}</span>
-            </div>
-          )}
-
-          {isAnalyzing && (
-            <div
-              aria-live="polite"
-              className="p-4 rounded-xl bg-orange-50 border border-orange-200 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-orange-950">
-                  <Loader2 className="w-4 h-4 animate-spin text-orange-600 shrink-0" aria-hidden="true" />
-                  <span>
-                    {analysisProgress < 45
-                      ? 'Uploading street photograph...'
-                      : analysisProgress < 75
-                        ? 'Inspecting hazard & severity with Gemini Vision AI...'
-                        : 'Preparing municipal department routing...'}
-                  </span>
-                </div>
-                <span className="font-mono text-xs font-semibold text-orange-800 tabular-nums">
-                  {analysisProgress}%
+          <div className="p-5 sm:p-6 space-y-5">
+            {/* Hazard Type Selector */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <label className="block text-sm font-semibold text-[#14181F]">
+                  Hazard Category
+                </label>
+                <span className="text-xs text-[#667080]">
+                  Default: Auto-Detect with Gemini AI
                 </span>
               </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDraft((prev) => ({ ...prev, selectedCategory: 'auto' }))
+                  }
+                  className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    draft.selectedCategory === 'auto'
+                      ? 'bg-[#14181F] text-white border-[#14181F]'
+                      : 'bg-[#FFFFFF] text-[#464E5B] border-[#C9C2B4] hover:bg-[#EFECE4]'
+                  }`}
+                >
+                  Auto-Detect (Gemini AI)
+                </button>
+                {HAZARD_CATEGORIES.map((cat) => {
+                  const active = draft.selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateDraft((prev) => ({
+                          ...prev,
+                          selectedCategory: cat.id as HazardCategory,
+                        }))
+                      }
+                      className={`min-h-[40px] px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#D9481E] text-white border-[#D9481E]'
+                          : 'bg-[#FFFFFF] text-[#464E5B] border-[#C9C2B4] hover:bg-[#EFECE4]'
+                      }`}
+                    >
+                      {cat.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-              <div
-                role="progressbar"
-                aria-label="AI hazard analysis progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={analysisProgress}
-                className="w-full h-2.5 bg-orange-100 rounded-full overflow-hidden"
-              >
-                <div
-                  className="h-full bg-orange-600 rounded-full transition-all duration-500 ease-out"
-                  style={{ width: `${analysisProgress}%` }}
+            {/* Indian City & Ward */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label htmlFor="city-select" className="block text-sm font-semibold text-[#14181F]">
+                  City <span className="text-[#9E2F10]">*</span>
+                </label>
+                <select
+                  id="city-select"
+                  value={draft.city}
+                  onChange={(e) => handleCityChange(e.target.value as IndianCity)}
+                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                >
+                  {INDIAN_CITIES.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="ward-input" className="block text-sm font-semibold text-[#14181F]">
+                  Municipal Ward <span className="font-normal text-[#667080]">(Optional)</span>
+                </label>
+                <input
+                  id="ward-input"
+                  type="text"
+                  value={draft.ward}
+                  onChange={(e) =>
+                    onUpdateDraft((prev) => ({ ...prev, ward: e.target.value }))
+                  }
+                  placeholder={`e.g. ${CITY_MUNICIPAL_CORPS[draft.city].defaultWard}`}
+                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
                 />
               </div>
-
-              <div className="grid grid-cols-3 gap-2 text-[11px] font-medium">
-                <span className={analysisProgress >= 18 ? 'text-orange-900' : 'text-slate-400'}>
-                  1. Image Upload
-                </span>
-                <span className={analysisProgress >= 52 ? 'text-orange-900' : 'text-slate-400'}>
-                  2. AI Vision Triage
-                </span>
-                <span className={analysisProgress >= 78 ? 'text-orange-900' : 'text-slate-400'}>
-                  3. Ward Routing
-                </span>
-              </div>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={isAnalyzing}
-            className="w-full min-h-[48px] px-6 py-3 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 disabled:cursor-not-allowed text-white font-semibold text-sm sm:text-base rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-          >
-            {isAnalyzing ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                <span>Analyzing Report...</span>
-              </>
-            ) : (
-              <>
-                <ShieldAlert className="w-5 h-5" aria-hidden="true" />
-                <span>Analyze Hazard with AI</span>
-              </>
+            {/* Street / Landmark */}
+            <div className="space-y-1.5">
+              <label htmlFor="street-input" className="block text-sm font-semibold text-[#14181F]">
+                Street Name &amp; Nearby Landmark <span className="text-[#9E2F10]">*</span>
+              </label>
+              <input
+                id="street-input"
+                type="text"
+                required
+                value={draft.streetAddress}
+                onChange={(e) => {
+                  if (validationError) setValidationError(null);
+                  onUpdateDraft((prev) => ({ ...prev, streetAddress: e.target.value }));
+                }}
+                placeholder="e.g. 12th Main Road opposite Metro Pillar 48"
+                className="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+              />
+            </div>
+
+            {/* GPS Coordinates */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="coords-input" className="block text-sm font-semibold text-[#14181F]">
+                    GPS Coordinates <span className="font-normal text-[#667080]">(Optional)</span>
+                  </label>
+                  {draft.coordinateSource === 'gps' && (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] font-semibold">
+                      Live GPS
+                    </span>
+                  )}
+                  {draft.coordinateSource === 'manual' && (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-[#EFECE4] text-[#464E5B] border border-[#E2DDD3] font-semibold">
+                      Manual
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {draft.coordinatesLabel && (
+                    <button
+                      type="button"
+                      onClick={() => handleCoordinatesInputChange('')}
+                      disabled={isDetectingGeo || isAnalyzing}
+                      className="text-xs font-medium text-[#667080] hover:text-[#14181F] min-h-[32px] px-2 rounded-lg hover:bg-[#EFECE4] transition-colors disabled:opacity-50"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDetectLocation()}
+                    disabled={isDetectingGeo || isAnalyzing}
+                    className="text-xs font-semibold text-[#9E2F10] hover:text-[#D9481E] inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#FDF0EB] hover:bg-[#FCE2D8] border border-[#F2B59D] transition-colors disabled:opacity-60"
+                  >
+                    {isDetectingGeo ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isDetectingGeo ? 'Detecting...' : 'Detect My Location'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <input
+                id="coords-input"
+                type="text"
+                value={draft.coordinatesLabel}
+                onChange={(e) => handleCoordinatesInputChange(e.target.value)}
+                placeholder='Click "Detect My Location" or enter lat, lng (e.g. 12.9716, 77.5946)'
+                className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[#FCFBF8] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:font-sans placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+              />
+
+              {geoFeedback ? (
+                <div
+                  role={geoFeedback.tone === 'error' || geoFeedback.tone === 'timeout' ? 'alert' : 'status'}
+                  aria-live="polite"
+                  className={`text-xs rounded-lg px-3 py-2 border flex items-start gap-2 ${
+                    geoFeedback.tone === 'success'
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                      : geoFeedback.tone === 'detecting'
+                        ? 'bg-[#FDF0EB] border-[#F2B59D] text-[#9E2F10]'
+                        : geoFeedback.tone === 'timeout'
+                          ? 'bg-[#FEF7DF] border-[#E5C97B] text-[#7C4D07]'
+                          : 'bg-[#FDECEC] border-[#E5A4A4] text-[#7F1D1D]'
+                  }`}
+                >
+                  {geoFeedback.tone === 'detecting' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : geoFeedback.tone === 'success' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  )}
+                  <span>{geoFeedback.message}</span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#667080]">
+                  Your browser only checks GPS when you click &ldquo;Detect My Location&rdquo;. If
+                  left blank, the map pin defaults to the selected city center.
+                </p>
+              )}
+            </div>
+
+            {/* Citizen Notes */}
+            <div className="space-y-1.5">
+              <label htmlFor="notes-input" className="block text-sm font-semibold text-[#14181F]">
+                Additional Context <span className="font-normal text-[#667080]">(Optional)</span>
+              </label>
+              <textarea
+                id="notes-input"
+                rows={3}
+                value={draft.citizenNotes}
+                onChange={(e) =>
+                  onUpdateDraft((prev) => ({ ...prev, citizenNotes: e.target.value }))
+                }
+                placeholder="Mention traffic impact, nearby school/hospital, or waterlogging risk..."
+                className="w-full px-3 py-2.5 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+              />
+            </div>
+
+            {validationError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#E5A4A4] text-xs sm:text-sm text-[#7F1D1D] flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#991B1B]" aria-hidden="true" />
+                <span>{validationError}</span>
+              </div>
             )}
-          </button>
+
+            {isAnalyzing && (
+              <div
+                aria-live="polite"
+                className="p-4 rounded-xl bg-[#FDF0EB] border border-[#F2B59D] space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#14181F]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#D9481E] shrink-0" aria-hidden="true" />
+                    <span>
+                      {analysisProgress < 45
+                        ? 'Uploading street photograph...'
+                        : analysisProgress < 75
+                          ? 'Inspecting hazard & severity with Gemini Vision AI...'
+                          : 'Preparing municipal department routing...'}
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
+                    {analysisProgress}%
+                  </span>
+                </div>
+
+                <div
+                  role="progressbar"
+                  aria-label="AI hazard analysis progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={analysisProgress}
+                  className="w-full h-2.5 bg-[#FFFFFF] border border-[#F2B59D] rounded-full overflow-hidden"
+                >
+                  <div
+                    className="h-full bg-[#D9481E] rounded-full transition-[width] duration-500 ease-out"
+                    style={{ width: `${analysisProgress}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-[11px] font-medium">
+                  <span className={analysisProgress >= 18 ? 'text-[#9E2F10] font-semibold' : 'text-[#667080]'}>
+                    1. Image Upload
+                  </span>
+                  <span className={analysisProgress >= 52 ? 'text-[#9E2F10] font-semibold' : 'text-[#667080]'}>
+                    2. AI Vision Triage
+                  </span>
+                  <span className={analysisProgress >= 78 ? 'text-[#9E2F10] font-semibold' : 'text-[#667080]'}>
+                    3. Ward Routing
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {!isAnalyzing && (
+              <div className="p-3.5 rounded-xl bg-[#FCFBF8] border border-[#E2DDD3] text-xs text-[#464E5B] space-y-1">
+                <p className="font-semibold text-[#14181F]">What happens after you submit</p>
+                <p className="leading-relaxed">
+                  Gemini Vision analyzes your photograph and drafts severity, safety risks, and
+                  municipal routing. You can review or override every AI field before printing a
+                  complaint letter or pinning it to the public map.
+                </p>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isAnalyzing}
+              className="w-full min-h-[48px] px-6 py-3 bg-[#D9481E] hover:bg-[#B83914] disabled:bg-[#E29076] disabled:cursor-not-allowed text-white font-semibold text-sm sm:text-base rounded-xl inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#D9481E]"
+            >
+              {isAnalyzing ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  <span>Analyzing Report...</span>
+                </>
+              ) : (
+                <>
+                  <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+                  <span>Analyze Hazard with AI</span>
+                </>
+              )}
+            </button>
+          </div>
         </section>
       </div>
     </form>

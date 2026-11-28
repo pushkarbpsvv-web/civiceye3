@@ -20,6 +20,12 @@ import {
   subscribeToPublicHazards,
   updateHazardStatusInFirestore,
 } from './lib/hazardsStore';
+import {
+  formatCoordinatesLabel,
+  isValidLatitude,
+  isValidLongitude,
+  parseCoordinatesInput,
+} from './lib/location';
 import type {
   AIAnalysisResult,
   HazardCategory,
@@ -34,30 +40,35 @@ const INITIAL_DRAFT: ReportDraft = {
   imageName: 'pothole_sample.jpg',
   selectedCategory: 'auto',
   city: 'Bengaluru',
-  ward: CITY_MUNICIPAL_CORPS.Bengaluru.defaultWard,
-  streetAddress: '100 Feet Road near Indiranagar 12th Main',
-  coordinatesLabel: CITY_MUNICIPAL_CORPS.Bengaluru.sampleCoords,
+  ward: '',
+  streetAddress: '',
+  coordinatesLabel: '',
+  coordinateSource: 'unset',
   citizenNotes: '',
 };
 
-function parseCoordinatesOrCityCenter(
-  coordsLabel: string,
+function resolveReportCoordinates(
+  draft: ReportDraft,
   fallbackLat: number,
   fallbackLng: number
 ): { lat: number; lng: number } {
-  const matches = coordsLabel.match(/(\d+\.\d+)/g);
-  if (matches && matches.length >= 2) {
-    const lat = Number.parseFloat(matches[0]);
-    const lng = Number.parseFloat(matches[1]);
-    if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat > 6 && lat < 38 && lng > 68 && lng < 98) {
-      return { lat, lng };
-    }
+  if (
+    typeof draft.lat === 'number' &&
+    typeof draft.lng === 'number' &&
+    isValidLatitude(draft.lat) &&
+    isValidLongitude(draft.lng)
+  ) {
+    return { lat: draft.lat, lng: draft.lng };
   }
-  const jitterLat = (Math.random() - 0.5) * 0.025;
-  const jitterLng = (Math.random() - 0.5) * 0.025;
+
+  const parsed = parseCoordinatesInput(draft.coordinatesLabel);
+  if (parsed) {
+    return parsed;
+  }
+
   return {
-    lat: Number((fallbackLat + jitterLat).toFixed(4)),
-    lng: Number((fallbackLng + jitterLng).toFixed(4)),
+    lat: fallbackLat,
+    lng: fallbackLng,
   };
 }
 
@@ -182,6 +193,10 @@ export default function App() {
   };
 
   const handleRunAnalysis = async () => {
+    const cityInfo = CITY_MUNICIPAL_CORPS[draft.city];
+    const { lat, lng } = resolveReportCoordinates(draft, cityInfo.lat, cityInfo.lng);
+    const formattedCoords = formatCoordinatesLabel(lat, lng);
+
     const response = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -190,6 +205,9 @@ export default function App() {
         city: draft.city,
         ward: draft.ward,
         streetAddress: draft.streetAddress,
+        coordinatesLabel: draft.coordinatesLabel ? formattedCoords : '',
+        lat: draft.coordinateSource && draft.coordinateSource !== 'unset' ? lat : undefined,
+        lng: draft.coordinateSource && draft.coordinateSource !== 'unset' ? lng : undefined,
         citizenNotes: draft.citizenNotes,
         selectedCategory: draft.selectedCategory,
       }),
@@ -207,12 +225,6 @@ export default function App() {
     }
 
     const analysis = payload.analysis;
-    const cityInfo = CITY_MUNICIPAL_CORPS[draft.city];
-    const { lat, lng } = parseCoordinatesOrCityCenter(
-      draft.coordinatesLabel,
-      cityInfo.lat,
-      cityInfo.lng
-    );
     const cityCode = draft.city.slice(0, 3).toUpperCase();
     const randomNum = Math.floor(1000 + Math.random() * 8999);
     const nowLabel = new Date().toLocaleTimeString('en-IN', {
@@ -229,9 +241,9 @@ export default function App() {
       severity: analysis.severity,
       status: 'Reported',
       city: draft.city,
-      ward: draft.ward || cityInfo.defaultWard,
-      streetAddress: draft.streetAddress,
-      coordinatesLabel: `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`,
+      ward: draft.ward.trim() || cityInfo.defaultWard,
+      streetAddress: draft.streetAddress.trim(),
+      coordinatesLabel: formattedCoords,
       lat,
       lng,
       imageUrl: draft.imageUrl,
@@ -325,7 +337,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      <div className="min-h-screen flex flex-col bg-[#F7F5F0] text-[#14181F]">
         {gmpQuotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
             <span>
@@ -354,12 +366,15 @@ export default function App() {
 
         {appNotice && (
           <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 no-print">
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex items-center justify-between gap-3">
+            <div
+              role="status"
+              className="px-4 py-3 rounded-xl bg-[#FEF7DF] border border-[#E5C97B] text-xs sm:text-sm text-[#7C4D07] flex items-center justify-between gap-3"
+            >
               <span>{appNotice}</span>
               <button
                 type="button"
                 onClick={() => setAppNotice(null)}
-                className="text-xs font-semibold underline shrink-0"
+                className="text-xs font-semibold underline hover:text-[#14181F] shrink-0"
               >
                 Dismiss
               </button>
@@ -367,7 +382,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-20 md:pb-12">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 pb-24 md:pb-14">
           {currentPage === 'home' && (
             <HomePage
               hazards={hazards}
@@ -421,28 +436,39 @@ export default function App() {
           )}
         </main>
 
-        <footer className="hidden md:block border-t border-slate-200 bg-white no-print">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between text-xs text-slate-500">
-            <span>CivicEye · Citizen Hazard Reporting for Indian Cities</span>
-            <div className="flex items-center gap-6">
+        <footer className="hidden md:block border-t border-[#E2DDD3] bg-[#FCFBF8] no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex items-center justify-between gap-6 text-xs text-[#464E5B]">
+            <div className="flex items-center gap-3">
+              <span className="font-display font-bold text-sm text-[#14181F]">CivicEye</span>
+              <span className="text-[#C9C2B4]" aria-hidden="true">/</span>
+              <span>Citizen Infrastructure Safety &amp; Ward Dispatch for Indian Cities</span>
+            </div>
+            <div className="flex items-center gap-6 font-medium">
+              <button
+                type="button"
+                onClick={() => navigateTo('home')}
+                className="hover:text-[#14181F] transition-colors"
+              >
+                Overview
+              </button>
               <button
                 type="button"
                 onClick={() => navigateTo('report')}
-                className="hover:text-slate-800 transition-colors"
+                className="hover:text-[#14181F] transition-colors"
               >
                 Report Hazard
               </button>
               <button
                 type="button"
                 onClick={() => navigateTo('map')}
-                className="hover:text-slate-800 transition-colors"
+                className="hover:text-[#14181F] transition-colors"
               >
                 Public Map
               </button>
               <button
                 type="button"
                 onClick={() => navigateTo('scene3d')}
-                className="hover:text-slate-800 transition-colors"
+                className="hover:text-[#14181F] transition-colors"
               >
                 3D Inspector
               </button>

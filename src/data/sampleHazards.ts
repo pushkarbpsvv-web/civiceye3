@@ -172,8 +172,8 @@ export const SEVERITY_STYLES: Record<SeverityLevel, SeverityStyle> = {
     markerBorderHex: '#991B1B',
     markerGroupLabel: 'High-Severity (Red)',
     guidance: 'Immediate life-safety hazard. Requires emergency barricading within 4 hours.',
-    badgeClass: 'bg-red-50 text-red-800 border-red-200',
-    textClass: 'text-red-700',
+    badgeClass: 'bg-[#FDECEC] text-[#7F1D1D] border-[#E5A4A4]',
+    textClass: 'text-[#991B1B]',
   },
   high: {
     label: 'High',
@@ -181,8 +181,8 @@ export const SEVERITY_STYLES: Record<SeverityLevel, SeverityStyle> = {
     markerBorderHex: '#991B1B',
     markerGroupLabel: 'High-Severity (Red)',
     guidance: 'Severe accident risk for commuters and pedestrians. Repair within 24–48 hours.',
-    badgeClass: 'bg-red-50 text-red-800 border-red-200',
-    textClass: 'text-red-700',
+    badgeClass: 'bg-[#FFF2EC] text-[#9A2E11] border-[#F2B59D]',
+    textClass: 'text-[#B83914]',
   },
   medium: {
     label: 'Medium',
@@ -190,8 +190,8 @@ export const SEVERITY_STYLES: Record<SeverityLevel, SeverityStyle> = {
     markerBorderHex: '#A16207',
     markerGroupLabel: 'Lower-Severity (Yellow)',
     guidance: 'Moderate road or lighting issue causing commute disruption. Schedule repair within 5 days.',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
-    textClass: 'text-amber-700',
+    badgeClass: 'bg-[#FEF7DF] text-[#7C4D07] border-[#E5C97B]',
+    textClass: 'text-[#8F5908]',
   },
   low: {
     label: 'Low',
@@ -199,8 +199,8 @@ export const SEVERITY_STYLES: Record<SeverityLevel, SeverityStyle> = {
     markerBorderHex: '#A16207',
     markerGroupLabel: 'Lower-Severity (Yellow)',
     guidance: 'Minor pavement wear or localized fixture fault. Include in routine ward maintenance.',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
-    textClass: 'text-amber-700',
+    badgeClass: 'bg-[#F8F5E8] text-[#5A4D22] border-[#D5CA9E]',
+    textClass: 'text-[#6A5B28]',
   },
 };
 

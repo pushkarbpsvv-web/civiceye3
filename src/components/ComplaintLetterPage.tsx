@@ -37,9 +37,10 @@ export function ComplaintLetterPage({
   onPinToMap,
   onNavigate,
 }: ComplaintLetterPageProps) {
-  const defaultName = report.reporterName && report.reporterName !== 'Concerned Citizen'
-    ? report.reporterName
-    : user?.displayName || 'Aarav Sharma';
+  const defaultName =
+    report.reporterName && report.reporterName !== 'Concerned Citizen'
+      ? report.reporterName
+      : user?.displayName || 'Aarav Sharma';
 
   const [citizenName, setCitizenName] = useState(defaultName);
   const [citizenPhone, setCitizenPhone] = useState('+91 98XXX XXXXX');
@@ -105,186 +106,259 @@ export function ComplaintLetterPage({
 
   return (
     <div className="space-y-8 pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
+      {/* Page Header (hidden in print) */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DDD3] pb-6 no-print">
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-orange-700">Step 3 of 3 · Formal Escalation</p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#9E2F10]">
+            Step 3 of 3 · Formal Escalation
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.025em] text-[#14181F]">
             Municipal Complaint Letter
           </h1>
-          <p className="text-sm text-slate-600">
-            Ready to copy, print, or attach to {cityCorp.civicBody} grievance portals.
+          <p className="text-sm sm:text-base text-[#464E5B] max-w-2xl">
+            Formatted for {cityCorp.civicBody} grievance portals, physical ward submission, or PDF
+            printing.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => onNavigate('analysis')}
-          className="min-h-[42px] px-4 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap"
+          className="min-h-[44px] px-4 py-2 bg-[#FFFFFF] hover:bg-[#EFECE4] text-[#14181F] border border-[#C9C2B4] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4 text-[#464E5B]" aria-hidden="true" />
           <span>Back to AI Analysis</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Sidebar: Citizen Details & Actions */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left Sidebar: Citizen Details & Dispatch Controls (hidden in print) */}
         <aside className="lg:col-span-4 space-y-5 no-print">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-            <h2 className="font-display font-semibold text-base text-slate-900">
-              Signatory Details
-            </h2>
-
-            <div className="space-y-1.5">
-              <label htmlFor="citizen-name" className="block text-xs font-semibold text-slate-700">
-                Your Name
-              </label>
-              <input
-                id="citizen-name"
-                type="text"
-                value={citizenName}
-                onChange={(e) => setCitizenName(e.target.value)}
-                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-              />
+          <section className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
+                  01
+                </span>
+                <h2 className="font-display font-semibold text-sm sm:text-base text-[#14181F]">
+                  Signatory Details
+                </h2>
+              </div>
+              <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#667080]">
+                Sender
+              </span>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="citizen-phone" className="block text-xs font-semibold text-slate-700">
-                Phone / Contact (Optional)
-              </label>
-              <input
-                id="citizen-phone"
-                type="text"
-                value={citizenPhone}
-                onChange={(e) => setCitizenPhone(e.target.value)}
-                className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-600"
-              />
-            </div>
+            <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="citizen-name" className="block text-xs font-semibold text-[#14181F]">
+                  Your Name
+                </label>
+                <input
+                  id="citizen-name"
+                  type="text"
+                  value={citizenName}
+                  onChange={(e) => setCitizenName(e.target.value)}
+                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                />
+              </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-600">
-              <p className="font-semibold text-slate-800">Report Summary</p>
-              <p>
-                {getCategoryLabel(report.category)} · {report.city}
-              </p>
-              <div className="pt-1">
-                <SeverityBadge severity={report.severity} />
+              <div className="space-y-1.5">
+                <label htmlFor="citizen-phone" className="block text-xs font-semibold text-[#14181F]">
+                  Phone / Contact <span className="font-normal text-[#667080]">(Optional)</span>
+                </label>
+                <input
+                  id="citizen-phone"
+                  type="text"
+                  value={citizenPhone}
+                  onChange={(e) => setCitizenPhone(e.target.value)}
+                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-[#E2DDD3] space-y-2 text-xs text-[#464E5B]">
+                <p className="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-[#667080]">
+                  Attached Case Summary
+                </p>
+                <p className="font-semibold text-[#14181F]">
+                  {getCategoryLabel(report.category)} · {report.city}
+                </p>
+                <p className="text-[#464E5B]">{report.ward}</p>
+                <p className="font-mono text-[11px] text-[#667080] tabular-nums">
+                  {report.coordinatesLabel}
+                </p>
+                <div className="pt-1">
+                  <SeverityBadge severity={report.severity} />
+                </div>
               </div>
             </div>
-          </div>
+          </section>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            {user ? (
-              <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-                <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Signed in as {user.displayName || user.email} — pins save to cloud</span>
+          <section className="bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-[#9E2F10] tabular-nums">
+                  02
+                </span>
+                <h2 className="font-display font-semibold text-sm sm:text-base text-[#14181F]">
+                  Dispatch &amp; Export
+                </h2>
               </div>
-            ) : (
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs text-slate-600">
-                <p>Sign in with Google to save this hazard pin permanently to the shared city database.</p>
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  className="min-h-[36px] px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5"
-                >
-                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Sign in with Google</span>
-                </button>
-              </div>
-            )}
+              <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#667080]">
+                Actions
+              </span>
+            </div>
 
-            {pinError && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
-                {pinError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={isPinning}
-              onClick={() => void handlePinAndOpenMap()}
-              className="w-full min-h-[48px] px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-            >
-              {isPinning ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                  <span>Saving Hazard Pin...</span>
-                </>
+            <div className="p-5 space-y-3">
+              {user ? (
+                <div className="flex items-center gap-2 text-xs text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl px-3 py-2.5">
+                  <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    Signed in as {user.displayName || user.email} — pins save to cloud
+                  </span>
+                </div>
               ) : (
-                <>
-                  <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{isAlreadyPinned ? 'View on Public Hazard Map' : 'Pin Report & Open Map'}</span>
-                </>
+                <div className="p-3.5 rounded-xl bg-[#FCFBF8] border border-[#E2DDD3] space-y-2.5 text-xs text-[#464E5B]">
+                  <p className="leading-relaxed">
+                    Sign in with Google to save this hazard pin permanently to the shared city
+                    database.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="min-h-[38px] px-3 py-1.5 bg-[#14181F] hover:bg-[#2A313D] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Sign in with Google</span>
+                  </button>
+                </div>
               )}
-            </button>
 
-            <div className="grid grid-cols-2 gap-2.5">
+              {pinError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-[#FDECEC] border border-[#E5A4A4] text-xs text-[#7F1D1D]"
+                >
+                  {pinError}
+                </div>
+              )}
+
               <button
                 type="button"
-                onClick={handleCopy}
-                className="min-h-[42px] px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
+                disabled={isPinning}
+                onClick={() => void handlePinAndOpenMap()}
+                className="w-full min-h-[48px] px-4 py-3 bg-[#D9481E] hover:bg-[#B83914] text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#D9481E]"
               >
-                {copied ? (
+                {isPinning ? (
                   <>
-                    <Check className="w-4 h-4" aria-hidden="true" />
-                    <span>Copied</span>
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Saving Hazard Pin...</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-4 h-4" aria-hidden="true" />
-                    <span>Copy Text</span>
+                    <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {isAlreadyPinned ? 'View on Public Hazard Map' : 'Pin Report & Open Map'}
+                    </span>
                   </>
                 )}
               </button>
 
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="min-h-[42px] px-3 py-2 bg-[#14181F] hover:bg-[#2A313D] text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" aria-hidden="true" />
+                      <span>Copy Text</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadTxt}
+                  className="min-h-[42px] px-3 py-2 bg-[#FFFFFF] hover:bg-[#EFECE4] text-[#14181F] border border-[#C9C2B4] text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Download className="w-4 h-4 text-[#464E5B]" aria-hidden="true" />
+                  <span>Download .txt</span>
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={handleDownloadTxt}
-                className="min-h-[42px] px-3 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors"
+                onClick={() => window.print()}
+                className="w-full min-h-[42px] px-4 py-2 bg-[#EFECE4] hover:bg-[#E2DDD3] text-[#14181F] border border-[#E2DDD3] text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Download .txt</span>
+                <Printer className="w-4 h-4 text-[#464E5B]" aria-hidden="true" />
+                <span>Print Formal Letter</span>
               </button>
+            </div>
+          </section>
+        </aside>
+
+        {/* Right Document Paper Sheet (clean print output) */}
+        <section className="lg:col-span-8 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden print:border-0 print:rounded-none">
+          <div className="px-5 py-3.5 border-b border-[#E2DDD3] bg-[#FCFBF8] flex flex-wrap items-center justify-between gap-3 no-print">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs font-semibold text-[#14181F] tabular-nums">
+                {report.id}
+              </span>
+              <span className="text-[#C9C2B4]" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-xs text-[#667080] truncate">
+                {isEditingText ? 'Editing manual draft' : 'Official complaint letter preview'}
+              </span>
             </div>
 
             <button
               type="button"
-              onClick={() => window.print()}
-              className="w-full min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Printer className="w-4 h-4" aria-hidden="true" />
-              <span>Print Formal Letter</span>
-            </button>
-          </div>
-        </aside>
-
-        {/* Right Document Paper Preview */}
-        <section className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 no-print">
-            <span className="text-xs font-mono text-slate-600">
-              Document Preview · {report.id}
-            </span>
-            <button
-              type="button"
               onClick={() => setIsEditingText((prev) => !prev)}
-              className="min-h-[34px] px-3 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg inline-flex items-center gap-1.5"
+              className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-[#14181F] bg-[#FFFFFF] border border-[#C9C2B4] hover:bg-[#EFECE4] rounded-lg inline-flex items-center gap-1.5 transition-colors"
             >
-              <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <Edit3 className="w-3.5 h-3.5 text-[#464E5B]" aria-hidden="true" />
               <span>{isEditingText ? 'Done Editing' : 'Edit Letter Text'}</span>
             </button>
           </div>
 
-          <div className="p-6 sm:p-10">
+          <div className="p-6 sm:p-10 print:p-0">
             {isEditingText ? (
               <textarea
                 value={customLetterText}
                 onChange={(e) => setCustomLetterText(e.target.value)}
                 rows={22}
                 aria-label="Editable complaint letter text"
-                className="w-full p-4 text-sm font-sans leading-relaxed text-slate-900 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-600"
+                className="w-full p-4 text-sm font-sans leading-relaxed text-[#14181F] bg-[#FCFBF8] border border-[#C9C2B4] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
               />
             ) : (
-              <pre className="whitespace-pre-wrap font-sans text-sm sm:text-[15px] leading-relaxed text-slate-800">
-                {customLetterText}
-              </pre>
+              <div className="space-y-6">
+                <div className="pb-4 border-b border-[#E2DDD3] flex flex-wrap items-baseline justify-between gap-2 print:border-slate-300">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#667080] print:text-slate-600">
+                      Civic Infrastructure Grievance Dispatch
+                    </p>
+                    <p className="font-display font-bold text-base text-[#14181F] mt-0.5 print:text-black">
+                      {cityCorp.civicBody}
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs text-[#464E5B] tabular-nums print:text-black">
+                    Ref: {report.id}
+                  </span>
+                </div>
+
+                <pre className="whitespace-pre-wrap font-sans text-sm sm:text-[15px] leading-[1.7] text-[#14181F] print:text-black print:text-[12pt] print:leading-[1.55]">
+                  {customLetterText}
+                </pre>
+              </div>
             )}
           </div>
         </section>

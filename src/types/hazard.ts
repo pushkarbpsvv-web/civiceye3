@@ -61,6 +61,8 @@ export interface HazardReport {
   analysis: AIAnalysisResult;
 }
 
+export type CoordinateSource = 'unset' | 'gps' | 'manual';
+
 export interface ReportDraft {
   imageUrl: string;
   imageName: string;
@@ -69,6 +71,10 @@ export interface ReportDraft {
   ward: string;
   streetAddress: string;
   coordinatesLabel: string;
+  lat?: number;
+  lng?: number;
+  coordinateSource?: CoordinateSource;
+  gpsAccuracyMeters?: number;
   citizenNotes: string;
 }
 
