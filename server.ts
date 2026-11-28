@@ -238,7 +238,14 @@ function buildMapsDirectoryFallback(
 }
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.API_KEY ||
+    ''
+  )
+    .trim()
+    .replace(/^['"]|['"]$/g, '');
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('MISSING_API_KEY');
   }
@@ -751,11 +758,15 @@ async function startServer() {
       return;
     }
 
-    const mapsApiKey = (
+    const rawMapsApiKey = (
       process.env.GOOGLE_MAPS_API_KEY ||
       process.env.VITE_GOOGLE_MAPS_API_KEY ||
       ''
-    ).trim();
+    )
+      .trim()
+      .replace(/^['"]|['"]$/g, '');
+    const mapsApiKey =
+      rawMapsApiKey && rawMapsApiKey !== 'MY_GOOGLE_MAPS_API_KEY' ? rawMapsApiKey : '';
 
     // Tier 1: Google Maps Geocoding API v4 (server-side to avoid browser CORS)
     if (mapsApiKey) {
@@ -1028,7 +1039,7 @@ async function startServer() {
   if (!isProduction) {
     // Development mode: mount Vite middleware so frontend + API run together on port 3000
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

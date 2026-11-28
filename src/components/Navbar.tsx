@@ -1,5 +1,6 @@
 import { Box, Camera, FileText, Home, LogIn, LogOut, MapPin, ShieldAlert } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { getNavbarFirstName } from '../lib/userDisplay';
 import type { PageId } from '../types/hazard';
 
 interface NavbarProps {
@@ -51,7 +52,7 @@ export function Navbar({
   onSignIn,
   onSignOut,
 }: NavbarProps) {
-  const firstName = user?.displayName?.split(' ')[0] || 'Account';
+  const firstName = getNavbarFirstName(user);
   const isReportActive = currentPage === 'report';
 
   return (

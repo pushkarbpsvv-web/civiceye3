@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   APILoadingStatus,
   APIProvider,
@@ -44,8 +44,14 @@ type SeverityGroupFilter = 'all' | 'high-risk' | 'lower-risk';
 
 const INDIA_OVERVIEW_CENTER = { lat: 21.1458, lng: 79.0882 };
 const INDIA_OVERVIEW_ZOOM = 5;
+const RAW_GOOGLE_MAPS_API_KEY =
+  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)
+    ?.trim()
+    .replace(/^['"]|['"]$/g, '') ?? '';
 const GOOGLE_MAPS_API_KEY =
-  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
+  RAW_GOOGLE_MAPS_API_KEY && RAW_GOOGLE_MAPS_API_KEY !== 'MY_GOOGLE_MAPS_API_KEY'
+    ? RAW_GOOGLE_MAPS_API_KEY
+    : '';
 
 const STATUS_OPTIONS: HazardStatus[] = [
   'Reported',
@@ -160,6 +166,44 @@ function HazardAdvancedMarker({
   );
 }
 
+class MapErrorBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn('Google Maps container recovered from error:', error.message);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+function MapFallbackCard({
+  title = 'Google Maps could not be loaded right now',
+  subtitle = 'Check your VITE_GOOGLE_MAPS_API_KEY in Settings > Secrets, or browse pinned hazard reports and AI assessments on the right.',
+}: {
+  title?: string;
+  subtitle?: string;
+}) {
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EFECE4] text-[#464E5B] space-y-2">
+      <MapPin className="w-6 h-6 text-[#667080]" aria-hidden="true" />
+      <p className="text-sm font-semibold text-[#14181F]">{title}</p>
+      <p className="text-xs text-[#464E5B] max-w-sm">{subtitle}</p>
+    </div>
+  );
+}
+
 function MapCanvasContent({
   filteredHazards,
   activeReport,
@@ -178,24 +222,34 @@ function MapCanvasContent({
   onInspectHazard: (report: HazardReport, targetPage: 'analysis' | 'letter') => void;
 }) {
   const status = useApiLoadingStatus();
+  const [hasAuthFailure, setHasAuthFailure] = useState(false);
+
+  useEffect(() => {
+    const onAuthFailure = () => setHasAuthFailure(true);
+    window.addEventListener('gmp-quota-exceeded', onAuthFailure);
+    return () => window.removeEventListener('gmp-quota-exceeded', onAuthFailure);
+  }, []);
 
   useEffect(() => {
     if (status === APILoadingStatus.AUTH_FAILURE) {
+      setHasAuthFailure(true);
       window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
     }
   }, [status]);
 
-  if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
+  if (
+    hasAuthFailure ||
+    status === APILoadingStatus.FAILED ||
+    status === APILoadingStatus.AUTH_FAILURE
+  ) {
+    return <MapFallbackCard />;
+  }
+
+  if (status !== APILoadingStatus.LOADED) {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EFECE4] text-[#464E5B] space-y-2">
-        <MapPin className="w-6 h-6 text-[#667080]" aria-hidden="true" />
-        <p className="text-sm font-semibold text-[#14181F]">
-          Google Maps could not be loaded right now
-        </p>
-        <p className="text-xs text-[#464E5B] max-w-sm">
-          You can still browse pinned hazard reports and inspect AI assessments from the panel on
-          the right.
-        </p>
+        <MapPin className="w-6 h-6 text-[#667080] animate-pulse" aria-hidden="true" />
+        <p className="text-sm font-semibold text-[#14181F]">Loading Google Maps...</p>
       </div>
     );
   }
@@ -505,33 +559,29 @@ export function HazardMapPage({
         <section className="lg:col-span-8 bg-[#FFFFFF] border border-[#E2DDD3] rounded-2xl overflow-hidden isolate relative z-0">
           <div className="h-[420px] sm:h-[500px] lg:h-[560px] w-full bg-[#EFECE4]">
             {GOOGLE_MAPS_API_KEY ? (
-              <APIProvider
-                apiKey={GOOGLE_MAPS_API_KEY}
-                libraries={['marker']}
-                language="en"
-                region="IN"
-              >
-                <MapCanvasContent
-                  filteredHazards={filteredHazards}
-                  activeReport={activeReport}
-                  openInfoId={openInfoId}
-                  mapViewport={mapViewport}
-                  onSelectMarker={handleSelectMarker}
-                  onCloseInfo={() => setOpenInfoId(null)}
-                  onInspectHazard={onInspectHazard}
-                />
-              </APIProvider>
+              <MapErrorBoundary fallback={<MapFallbackCard />}>
+                <APIProvider
+                  apiKey={GOOGLE_MAPS_API_KEY}
+                  libraries={['marker']}
+                  language="en"
+                  region="IN"
+                >
+                  <MapCanvasContent
+                    filteredHazards={filteredHazards}
+                    activeReport={activeReport}
+                    openInfoId={openInfoId}
+                    mapViewport={mapViewport}
+                    onSelectMarker={handleSelectMarker}
+                    onCloseInfo={() => setOpenInfoId(null)}
+                    onInspectHazard={onInspectHazard}
+                  />
+                </APIProvider>
+              </MapErrorBoundary>
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EFECE4] text-[#464E5B] space-y-2">
-                <MapPin className="w-6 h-6 text-[#667080]" aria-hidden="true" />
-                <p className="text-sm font-semibold text-[#14181F]">
-                  Google Maps API key unavailable
-                </p>
-                <p className="text-xs text-[#464E5B] max-w-sm">
-                  Use the report list on the right to review hazard coordinates, AI assessments, and
-                  complaint letters.
-                </p>
-              </div>
+              <MapFallbackCard
+                title="Google Maps API key unavailable"
+                subtitle="Use the report list on the right to review hazard coordinates, AI assessments, and complaint letters."
+              />
             )}
           </div>
         </section>

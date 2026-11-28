@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -10,13 +10,17 @@ import {
   LogIn,
   MapPin,
   Printer,
+  RotateCcw,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
+  SAMPLE_HAZARDS,
   generateComplaintLetterText,
   getCategoryLabel,
   getCityInfo,
 } from '../data/sampleHazards';
+import { fetchUserProfileDisplayName } from '../lib/hazardsStore';
+import { resolveSignedInUserName } from '../lib/userDisplay';
 import type { HazardReport, PageId } from '../types/hazard';
 import { SeverityBadge } from './SeverityBadge';
 
@@ -24,46 +28,126 @@ interface ComplaintLetterPageProps {
   report: HazardReport;
   isAlreadyPinned: boolean;
   user: User | null;
+  authLoading?: boolean;
   onSignIn: () => void;
   onPinToMap: (report: HazardReport, reporterName: string) => Promise<void>;
   onNavigate: (page: PageId) => void;
 }
 
+const SAMPLE_HAZARD_IDS = new Set(SAMPLE_HAZARDS.map((item) => item.id));
+
 export function ComplaintLetterPage({
   report,
   isAlreadyPinned,
   user,
+  authLoading = false,
   onSignIn,
   onPinToMap,
   onNavigate,
 }: ComplaintLetterPageProps) {
-  const defaultName =
-    report.reporterName && report.reporterName !== 'Concerned Citizen'
-      ? report.reporterName
-      : user?.displayName || 'Aarav Sharma';
+  const [firestoreProfileName, setFirestoreProfileName] = useState<string | null>(null);
 
-  const [citizenName, setCitizenName] = useState(defaultName);
-  const [citizenPhone, setCitizenPhone] = useState('+91 98XXX XXXXX');
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setFirestoreProfileName(null);
+      return;
+    }
+    if (user.displayName?.trim()) {
+      setFirestoreProfileName(user.displayName.trim());
+      return;
+    }
+    void fetchUserProfileDisplayName(user)
+      .then((name) => {
+        if (active && name) {
+          setFirestoreProfileName(name);
+        }
+      })
+      .catch(() => {
+        // Ignore profile fetch errors; email fallback remains available
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const signedInName = useMemo(
+    () => resolveSignedInUserName(user, firestoreProfileName),
+    [user, firestoreProfileName]
+  );
+
+  const resolvedDefaultName = useMemo(() => {
+    if (signedInName) {
+      return signedInName;
+    }
+    const isSample = SAMPLE_HAZARD_IDS.has(report.id);
+    if (!isSample && report.reporterName && report.reporterName !== 'Concerned Citizen') {
+      return report.reporterName;
+    }
+    return 'Concerned Citizen';
+  }, [signedInName, report.id, report.reporterName]);
+
+  const [citizenName, setCitizenName] = useState(resolvedDefaultName);
+  const [hasEditedName, setHasEditedName] = useState(false);
+  const [citizenPhone, setCitizenPhone] = useState('');
+  const [citizenEmail, setCitizenEmail] = useState(() => user?.email ?? '');
+  const [hasEditedEmail, setHasEditedEmail] = useState(false);
+
   const [isEditingText, setIsEditingText] = useState(false);
+  const [hasManualLetterEdits, setHasManualLetterEdits] = useState(false);
   const [customLetterText, setCustomLetterText] = useState(() =>
-    generateComplaintLetterText(report, defaultName, '+91 98XXX XXXXX')
+    generateComplaintLetterText(report, resolvedDefaultName, '', user?.email ?? '')
   );
   const [copied, setCopied] = useState(false);
   const [isPinning, setIsPinning] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
 
+  // Reset manual letter edits when viewing a different hazard report
   useEffect(() => {
-    if (user?.displayName && citizenName === 'Aarav Sharma') {
-      setCitizenName(user.displayName);
-    }
-  }, [user, citizenName]);
+    setHasManualLetterEdits(false);
+    setIsEditingText(false);
+  }, [report.id]);
 
-  // Keep auto-generated letter synced unless the user switched to manual edit mode
+  // Keep signatory name synced with logged-in Firebase user unless manually edited
   useEffect(() => {
-    if (!isEditingText) {
-      setCustomLetterText(generateComplaintLetterText(report, citizenName, citizenPhone));
+    if (!hasEditedName) {
+      setCitizenName(resolvedDefaultName);
     }
-  }, [report, citizenName, citizenPhone, isEditingText]);
+  }, [resolvedDefaultName, hasEditedName]);
+
+  // Keep email synced with logged-in Firebase user unless manually edited
+  useEffect(() => {
+    if (!hasEditedEmail) {
+      setCitizenEmail(user?.email ?? '');
+    }
+  }, [user, hasEditedEmail]);
+
+  // Sync generated letter text unless user has made manual text edits
+  useEffect(() => {
+    if (!hasManualLetterEdits) {
+      setCustomLetterText(
+        generateComplaintLetterText(report, citizenName, citizenPhone, citizenEmail)
+      );
+    }
+  }, [report, citizenName, citizenPhone, citizenEmail, hasManualLetterEdits]);
+
+  const handleUseAccountName = () => {
+    if (!signedInName) return;
+    setHasEditedName(false);
+    setCitizenName(signedInName);
+    if (user?.email) {
+      setHasEditedEmail(false);
+      setCitizenEmail(user.email);
+    }
+  };
+
+  const handleResetDraft = () => {
+    setHasManualLetterEdits(false);
+    setIsEditingText(false);
+    setCustomLetterText(
+      generateComplaintLetterText(report, citizenName, citizenPhone, citizenEmail)
+    );
+  };
 
   const handleCopy = async () => {
     try {
@@ -91,7 +175,7 @@ export function ComplaintLetterPage({
     setPinError(null);
     setIsPinning(true);
     try {
-      await onPinToMap(report, citizenName);
+      await onPinToMap(report, citizenName.trim() || resolvedDefaultName);
       onNavigate('map');
     } catch (err) {
       setPinError(
@@ -151,16 +235,42 @@ export function ComplaintLetterPage({
 
             <div className="p-5 space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="citizen-name" className="block text-xs font-semibold text-[#14181F]">
-                  Your Name
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="citizen-name" className="block text-xs font-semibold text-[#14181F]">
+                    Your Name
+                  </label>
+                  {signedInName && hasEditedName && citizenName !== signedInName && (
+                    <button
+                      type="button"
+                      onClick={handleUseAccountName}
+                      className="text-[11px] font-semibold text-[#9E2F10] hover:text-[#D9481E] underline"
+                    >
+                      Use account name
+                    </button>
+                  )}
+                </div>
                 <input
                   id="citizen-name"
                   type="text"
                   value={citizenName}
-                  onChange={(e) => setCitizenName(e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                  onChange={(e) => {
+                    setHasEditedName(true);
+                    setCitizenName(e.target.value);
+                  }}
+                  placeholder="Enter your full name"
+                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
                 />
+                {authLoading ? (
+                  <p className="text-[11px] text-[#667080]">Checking signed-in account...</p>
+                ) : signedInName ? (
+                  <p className="text-[11px] text-[#065F46]">
+                    Detected from Google account: <span className="font-semibold">{signedInName}</span>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#667080]">
+                    Sign in below to auto-fill your verified name and email.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -169,10 +279,28 @@ export function ComplaintLetterPage({
                 </label>
                 <input
                   id="citizen-phone"
-                  type="text"
+                  type="tel"
                   value={citizenPhone}
                   onChange={(e) => setCitizenPhone(e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                  placeholder="e.g. +91 98765 43210"
+                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="citizen-email" className="block text-xs font-semibold text-[#14181F]">
+                  Email Address <span className="font-normal text-[#667080]">(Optional)</span>
+                </label>
+                <input
+                  id="citizen-email"
+                  type="email"
+                  value={citizenEmail}
+                  onChange={(e) => {
+                    setHasEditedEmail(true);
+                    setCitizenEmail(e.target.value);
+                  }}
+                  placeholder="e.g. citizen@example.com"
+                  className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#FFFFFF] border border-[#C9C2B4] rounded-xl text-[#14181F] placeholder:text-[#667080] focus:outline-none focus:ring-2 focus:ring-[#D9481E]"
                 />
               </div>
 
@@ -214,14 +342,14 @@ export function ComplaintLetterPage({
                 <div className="flex items-center gap-2 text-xs text-[#065F46] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl px-3 py-2.5">
                   <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="truncate">
-                    Signed in as {user.displayName || user.email} — pins save to cloud
+                    Signed in as {signedInName || user.email} — pins save to cloud
                   </span>
                 </div>
               ) : (
                 <div className="p-3.5 rounded-xl bg-[#FCFBF8] border border-[#E2DDD3] space-y-2.5 text-xs text-[#464E5B]">
                   <p className="leading-relaxed">
-                    Sign in with Google to save this hazard pin permanently to the shared city
-                    database.
+                    Sign in with Google to auto-fill your name and save this hazard pin permanently
+                    to the shared city database.
                   </p>
                   <button
                     type="button"
@@ -316,25 +444,44 @@ export function ComplaintLetterPage({
                 ·
               </span>
               <span className="text-xs text-[#667080] truncate">
-                {isEditingText ? 'Editing manual draft' : 'Official complaint letter preview'}
+                {isEditingText
+                  ? 'Editing manual draft'
+                  : hasManualLetterEdits
+                    ? 'Custom edited letter'
+                    : 'Official complaint letter preview'}
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsEditingText((prev) => !prev)}
-              className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-[#14181F] bg-[#FFFFFF] border border-[#C9C2B4] hover:bg-[#EFECE4] rounded-lg inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-[#464E5B]" aria-hidden="true" />
-              <span>{isEditingText ? 'Done Editing' : 'Edit Letter Text'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {hasManualLetterEdits && (
+                <button
+                  type="button"
+                  onClick={handleResetDraft}
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-[#464E5B] bg-[#EFECE4] hover:bg-[#E2DDD3] rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Reset Draft</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsEditingText((prev) => !prev)}
+                className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-[#14181F] bg-[#FFFFFF] border border-[#C9C2B4] hover:bg-[#EFECE4] rounded-lg inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[#464E5B]" aria-hidden="true" />
+                <span>{isEditingText ? 'Done Editing' : 'Edit Letter Text'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="p-6 sm:p-10 print:p-0">
             {isEditingText ? (
               <textarea
                 value={customLetterText}
-                onChange={(e) => setCustomLetterText(e.target.value)}
+                onChange={(e) => {
+                  setHasManualLetterEdits(true);
+                  setCustomLetterText(e.target.value);
+                }}
                 rows={22}
                 aria-label="Editable complaint letter text"
                 className="w-full p-4 text-sm font-sans leading-relaxed text-[#14181F] bg-[#FCFBF8] border border-[#C9C2B4] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#D9481E]"

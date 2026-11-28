@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Globe2, Loader2, MapPin, Search, X } from 'lucide-react';
-import { INDIAN_CITY_DIRECTORY } from '../data/indianCities';
+import { CITY_ALIAS_MAP, INDIAN_CITY_DIRECTORY } from '../data/indianCities';
 import { searchIndianCities, type IndianCitySearchResult } from '../lib/location';
 
 export interface CitySelection {
@@ -26,6 +26,22 @@ interface CityComboboxProps {
   extraCities?: string[];
 }
 
+interface PresetCityOption {
+  name: string;
+  state: string;
+  lat?: number;
+  lng?: number;
+  aliases: string[];
+}
+
+const ALIASES_BY_CANONICAL = new Map<string, string[]>();
+for (const [alias, canonical] of Object.entries(CITY_ALIAS_MAP)) {
+  const key = canonical.toLowerCase();
+  const list = ALIASES_BY_CANONICAL.get(key) ?? [];
+  list.push(alias);
+  ALIASES_BY_CANONICAL.set(key, list);
+}
+
 const SORTED_PRESET_CITIES = [...INDIAN_CITY_DIRECTORY].sort((a, b) =>
   a.name.localeCompare(b.name)
 );
@@ -46,6 +62,8 @@ export function CityCombobox({
 }: CityComboboxProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastTypedRef = useRef<string | null>(null);
+  const preventMouseUpClearRef = useRef(false);
 
   const displayValue = allowAllOption && value === 'All' ? allOptionLabel : value;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -54,14 +72,21 @@ export function CityCombobox({
   const [liveResults, setLiveResults] = useState<IndianCitySearchResult[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
 
+  // Sync external value changes (e.g. GPS detection or Reset), without clobbering active typing
   useEffect(() => {
-    setQuery(allowAllOption && value === 'All' ? allOptionLabel : value);
+    const nextDisplay = allowAllOption && value === 'All' ? allOptionLabel : value;
+    if (lastTypedRef.current !== null && value === lastTypedRef.current) {
+      return;
+    }
+    lastTypedRef.current = null;
+    setQuery(nextDisplay);
     setIsFiltering(false);
   }, [value, allowAllOption, allOptionLabel]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        lastTypedRef.current = null;
         setMenuOpen(false);
         setIsFiltering(false);
         setQuery(allowAllOption && value === 'All' ? allOptionLabel : value);
@@ -94,7 +119,7 @@ export function CityCombobox({
             setIsSearchingLive(false);
           }
         });
-    }, 260);
+    }, 240);
 
     return () => {
       window.clearTimeout(timer);
@@ -102,17 +127,17 @@ export function CityCombobox({
     };
   }, [query, menuOpen, isFiltering]);
 
-  const allPresetEntries = useMemo(() => {
+  const allPresetEntries = useMemo<PresetCityOption[]>(() => {
     const seen = new Set(SORTED_PRESET_CITIES.map((c) => c.name.toLowerCase()));
-    const extras = extraCities
+    const extras: PresetCityOption[] = extraCities
       .map((name) => name.trim())
       .filter((name) => name.length >= 2 && !seen.has(name.toLowerCase()))
       .map((name) => ({
         name,
         state: 'India',
-        lat: undefined as number | undefined,
-        lng: undefined as number | undefined,
+        aliases: ALIASES_BY_CANONICAL.get(name.toLowerCase()) ?? [],
       }));
+
     return [
       ...extras,
       ...SORTED_PRESET_CITIES.map((c) => ({
@@ -120,6 +145,7 @@ export function CityCombobox({
         state: c.state,
         lat: c.lat,
         lng: c.lng,
+        aliases: ALIASES_BY_CANONICAL.get(c.name.toLowerCase()) ?? [],
       })),
     ].sort((a, b) => a.name.localeCompare(b.name));
   }, [extraCities]);
@@ -129,10 +155,31 @@ export function CityCombobox({
     if (!isFiltering || !q) {
       return allPresetEntries;
     }
-    return allPresetEntries.filter(
-      (entry) =>
-        entry.name.toLowerCase().includes(q) || entry.state.toLowerCase().includes(q)
-    );
+
+    const scored: Array<{ entry: PresetCityOption; rank: number }> = [];
+
+    for (const entry of allPresetEntries) {
+      const nameLower = entry.name.toLowerCase();
+      const stateLower = entry.state.toLowerCase();
+      const aliasExact = entry.aliases.some((a) => a === q);
+      const aliasStarts = entry.aliases.some((a) => a.startsWith(q));
+      const aliasContains = entry.aliases.some((a) => a.includes(q));
+
+      let rank = -1;
+      if (nameLower === q || aliasExact) rank = 0;
+      else if (nameLower.startsWith(q)) rank = 1;
+      else if (aliasStarts) rank = 2;
+      else if (nameLower.includes(q) || aliasContains) rank = 3;
+      else if (stateLower.startsWith(q)) rank = 4;
+      else if (stateLower.includes(q)) rank = 5;
+
+      if (rank >= 0) {
+        scored.push({ entry, rank });
+      }
+    }
+
+    scored.sort((a, b) => a.rank - b.rank || a.entry.name.localeCompare(b.entry.name));
+    return scored.map((item) => item.entry);
   }, [allPresetEntries, query, isFiltering]);
 
   const dedupedLiveResults = useMemo(() => {
@@ -150,10 +197,13 @@ export function CityCombobox({
   const trimmedQuery = query.trim();
   const hasExactPresetMatch = useMemo(() => {
     const lower = trimmedQuery.toLowerCase();
-    return allPresetEntries.some((entry) => entry.name.toLowerCase() === lower);
+    return allPresetEntries.some(
+      (entry) => entry.name.toLowerCase() === lower || entry.aliases.includes(lower)
+    );
   }, [allPresetEntries, trimmedQuery]);
 
   const handleSelectItem = (selection: CitySelection) => {
+    lastTypedRef.current = null;
     setMenuOpen(false);
     setIsFiltering(false);
     setQuery(selection.source === 'all' ? allOptionLabel : selection.name);
@@ -161,6 +211,7 @@ export function CityCombobox({
   };
 
   const handleClear = () => {
+    lastTypedRef.current = '';
     setQuery('');
     setIsFiltering(true);
     setMenuOpen(true);
@@ -191,14 +242,31 @@ export function CityCombobox({
           aria-expanded={menuOpen}
           aria-controls={listboxId}
           aria-autocomplete="list"
+          autoComplete="off"
           required={required}
           value={query}
           onFocus={(e) => {
             setMenuOpen(true);
+            if (allowAllOption && value === 'All' && query === allOptionLabel) {
+              setQuery('');
+              setIsFiltering(false);
+              return;
+            }
+            preventMouseUpClearRef.current = true;
             e.currentTarget.select();
+          }}
+          onMouseUp={(e) => {
+            if (preventMouseUpClearRef.current) {
+              e.preventDefault();
+              preventMouseUpClearRef.current = false;
+            }
+          }}
+          onBlur={() => {
+            preventMouseUpClearRef.current = false;
           }}
           onChange={(e) => {
             const nextVal = e.target.value;
+            lastTypedRef.current = nextVal;
             setQuery(nextVal);
             setIsFiltering(true);
             setMenuOpen(true);
@@ -208,6 +276,7 @@ export function CityCombobox({
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
+              lastTypedRef.current = null;
               setMenuOpen(false);
               setIsFiltering(false);
               setQuery(displayValue);
@@ -249,6 +318,7 @@ export function CityCombobox({
             <button
               type="button"
               aria-label="Clear city search"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={handleClear}
               className="w-7 h-7 rounded-lg flex items-center justify-center text-[#667080] hover:text-[#14181F] hover:bg-[#EFECE4] transition-colors"
             >
@@ -258,6 +328,7 @@ export function CityCombobox({
           <button
             type="button"
             aria-label="Browse all Indian cities"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setMenuOpen((prev) => {
                 const next = !prev;
@@ -284,12 +355,12 @@ export function CityCombobox({
         >
           {/* Sticky Header showing total city coverage */}
           <div className="sticky top-0 z-10 px-3 py-2 bg-[#FCFBF8] border-b border-[#E2DDD3] flex items-center justify-between gap-2 text-[11px] text-[#464E5B]">
-            <span className="font-semibold text-[#14181F]">
+            <span className="font-semibold text-[#14181F] truncate">
               {isFiltering && trimmedQuery
                 ? `Matches for "${trimmedQuery}"`
                 : `All ${allPresetEntries.length}+ Indian Cities (A–Z)`}
             </span>
-            <span className="font-mono text-[10px] text-[#667080] flex items-center gap-1">
+            <span className="font-mono text-[10px] text-[#667080] flex items-center gap-1 shrink-0">
               {isSearchingLive ? (
                 <>
                   <Loader2 className="w-3 h-3 animate-spin text-[#D9481E]" aria-hidden="true" />
@@ -306,6 +377,7 @@ export function CityCombobox({
               type="button"
               role="option"
               aria-selected={value === 'All'}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() =>
                 handleSelectItem({
                   name: 'All',
@@ -326,21 +398,6 @@ export function CityCombobox({
             </button>
           )}
 
-          {allowCustomEntry && isFiltering && trimmedQuery.length >= 2 && !hasExactPresetMatch && (
-            <button
-              type="button"
-              role="option"
-              aria-selected={false}
-              onClick={() => handleSelectItem({ name: trimmedQuery, source: 'manual' })}
-              className="w-full text-left px-3 py-2.5 text-xs font-semibold text-[#9E2F10] bg-[#FDF0EB] hover:bg-[#FCE2D8] flex items-center justify-between gap-2 transition-colors"
-            >
-              <span className="truncate">Use &ldquo;{trimmedQuery}&rdquo;</span>
-              <span className="font-mono text-[10px] uppercase tracking-[0.06em] shrink-0">
-                Custom City / Town
-              </span>
-            </button>
-          )}
-
           {/* Directory Matches */}
           {presetMatches.map((entry) => {
             const isSelected = value.trim().toLowerCase() === entry.name.toLowerCase();
@@ -350,6 +407,7 @@ export function CityCombobox({
                 type="button"
                 role="option"
                 aria-selected={isSelected}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() =>
                   handleSelectItem({
                     name: entry.name,
@@ -375,7 +433,9 @@ export function CityCombobox({
           {dedupedLiveResults.length > 0 && (
             <>
               <div className="px-3 py-1.5 bg-[#FCFBF8] text-[10px] font-mono uppercase tracking-[0.06em] text-[#667080]">
-                More Indian Towns &amp; Cities Found
+                {presetMatches.length > 0
+                  ? 'More Indian Towns & Cities Found'
+                  : 'Indian Cities & Towns Found'}
               </div>
               {dedupedLiveResults.map((entry) => (
                 <button
@@ -383,6 +443,7 @@ export function CityCombobox({
                   type="button"
                   role="option"
                   aria-selected={false}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
                     handleSelectItem({
                       name: entry.name,
@@ -402,6 +463,22 @@ export function CityCombobox({
                 </button>
               ))}
             </>
+          )}
+
+          {allowCustomEntry && isFiltering && trimmedQuery.length >= 2 && !hasExactPresetMatch && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleSelectItem({ name: trimmedQuery, source: 'manual' })}
+              className="w-full text-left px-3 py-2.5 text-xs font-semibold text-[#9E2F10] bg-[#FDF0EB] hover:bg-[#FCE2D8] flex items-center justify-between gap-2 transition-colors"
+            >
+              <span className="truncate">Use &ldquo;{trimmedQuery}&rdquo;</span>
+              <span className="font-mono text-[10px] uppercase tracking-[0.06em] shrink-0">
+                Custom City / Town
+              </span>
+            </button>
           )}
 
           {presetMatches.length === 0 && dedupedLiveResults.length === 0 && !isSearchingLive && (

@@ -419,27 +419,55 @@ export const SAMPLE_HAZARDS: HazardReport[] = [
   },
 ];
 
+function formatLetterDate(reportedAt: string): string {
+  const rawDate = reportedAt.split('·')[0]?.trim() ?? '';
+  if (!rawDate || rawDate.toLowerCase() === 'today') {
+    return new Date().toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+  return rawDate;
+}
+
 /**
  * Formats a formal municipal complaint letter tailored to Indian civic authorities.
  */
 export function generateComplaintLetterText(
   report: HazardReport,
   citizenName: string,
-  citizenPhone: string
+  citizenPhone: string,
+  citizenEmail = ''
 ): string {
   const corps = getCityInfo(report.city, report.lat, report.lng);
   const categoryName = getCategoryLabel(report.category);
   const severityLabel = SEVERITY_STYLES[report.severity].label.toUpperCase();
-  const senderName = citizenName.trim() || report.reporterName || 'Concerned Citizen';
-  const contactLine = citizenPhone.trim() ? `\nContact Number: ${citizenPhone.trim()}` : '';
+  const senderName = citizenName.trim() || 'Concerned Citizen';
+  const contactParts: string[] = [];
+  if (citizenPhone.trim()) {
+    contactParts.push(`Contact Number: ${citizenPhone.trim()}`);
+  }
+  if (citizenEmail.trim()) {
+    contactParts.push(`Email: ${citizenEmail.trim()}`);
+  }
+  const contactBlock = contactParts.length > 0 ? `\n${contactParts.join('\n')}` : '';
 
-  return `Date: ${report.reportedAt.split('·')[0].trim()}
+  const dept = report.analysis.recommendedDepartment.trim();
+  const includesCivicBody =
+    dept.toLowerCase().includes(corps.civicBody.toLowerCase()) ||
+    dept.toLowerCase().includes(corps.powerUtility.toLowerCase());
+  const cityStateLabel = corps.state ? `${report.city}, ${corps.state}` : report.city;
+  const addresseeLines = includesCivicBody
+    ? `${dept},\n${cityStateLabel}.`
+    : `${dept},\n${corps.civicBody}, ${cityStateLabel}.`;
+
+  return `Date: ${formatLetterDate(report.reportedAt)}
 Reference ID: ${report.id}
 
 To,
 The Assistant Executive Engineer / Ward Officer,
-${report.analysis.recommendedDepartment},
-${corps.civicBody}, ${report.city}.
+${addresseeLines}
 
 Subject: Urgent Civic Hazard Report (${severityLabel} Severity) — ${categoryName} at ${report.streetAddress}, ${report.ward}
 
@@ -464,6 +492,6 @@ Photographic evidence and location pin have been logged on the CivicEye Public H
 Thanking you,
 
 Yours faithfully,
-${senderName}${contactLine}
+${senderName}${contactBlock}
 Resident / Commuter, ${report.city}`;
 }

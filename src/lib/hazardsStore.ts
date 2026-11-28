@@ -13,6 +13,7 @@ import type { User } from 'firebase/auth';
 import { db } from './firebase';
 import { OperationType, handleFirestoreError } from './firestoreErrors';
 import { formatCoordinatesLabel, isValidLatitude, isValidLongitude } from './location';
+import { resolveSignedInUserName } from './userDisplay';
 import type { HazardReport, HazardStatus } from '../types/hazard';
 
 /**
@@ -55,13 +56,24 @@ function clampString(value: unknown, maxLen: number, fallback = ''): string {
   return trimmed ? trimmed.slice(0, maxLen) : fallback;
 }
 
+function clampBoundedString(
+  value: unknown,
+  minLen: number,
+  maxLen: number,
+  fallback: string
+): string {
+  const clamped = clampString(value, maxLen, fallback);
+  return clamped.length >= minLen ? clamped : fallback;
+}
+
 export async function ensureUserProfile(user: User): Promise<void> {
   const path = `users/${user.uid}`;
   try {
     const userRef = doc(db, 'users', user.uid);
     const snap = await getDoc(userRef);
-    const displayName = clampString(user.displayName, 100, 'Citizen Reporter');
-    const email = clampString(user.email, 180, 'citizen@civiceye.local');
+    const resolvedName = resolveSignedInUserName(user);
+    const displayName = clampBoundedString(resolvedName, 1, 100, 'Citizen Reporter');
+    const email = clampBoundedString(user.email, 3, 180, 'citizen@civiceye.local');
 
     if (!snap.exists()) {
       await setDoc(userRef, {
@@ -81,6 +93,21 @@ export async function ensureUserProfile(user: User): Promise<void> {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchUserProfileDisplayName(user: User): Promise<string | null> {
+  const path = `users/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as { displayName?: unknown };
+    if (typeof data.displayName === 'string' && data.displayName.trim()) {
+      return data.displayName.trim();
+    }
+    return null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
@@ -161,44 +188,55 @@ export async function saveHazardToFirestore(
     id: safeId,
     isPublic: true,
     reporterUid: user.uid,
-    reporterName: clampString(report.reporterName, 80, 'Concerned Citizen'),
+    reporterName: clampBoundedString(report.reporterName, 1, 80, 'Concerned Citizen'),
     category: report.category,
-    title: clampString(report.title, 160, 'Civic Hazard Report'),
+    title: clampBoundedString(report.title, 3, 160, 'Civic Hazard Report'),
     severity: report.severity,
     status: report.status,
-    city: clampString(report.city, 100, 'Bengaluru').length >= 2
-      ? clampString(report.city, 100, 'Bengaluru')
-      : 'Bengaluru',
-    ward: clampString(report.ward, 120, 'Municipal Ward'),
-    streetAddress: clampString(report.streetAddress, 220, 'Urban Street'),
-    coordinatesLabel: clampString(
+    city: clampBoundedString(report.city, 2, 100, 'Bengaluru'),
+    ward: clampBoundedString(report.ward, 1, 120, 'Municipal Ward'),
+    streetAddress: clampBoundedString(report.streetAddress, 2, 220, 'Urban Street'),
+    coordinatesLabel: clampBoundedString(
       report.coordinatesLabel,
+      3,
       80,
       formatCoordinatesLabel(Number(report.lat), Number(report.lng))
     ),
     lat: Number(report.lat),
     lng: Number(report.lng),
     imageUrl: compactImg,
-    reportedAt: clampString(report.reportedAt, 60, 'Today'),
+    reportedAt: clampBoundedString(report.reportedAt, 3, 60, 'Today'),
     citizenNotes: clampString(report.citizenNotes, 500, ''),
     analysis: {
       isHazardDetected: Boolean(report.analysis.isHazardDetected ?? true),
-      detectedCategory: report.analysis.detectedCategory,
-      hazardTitle: clampString(report.analysis.hazardTitle ?? report.title, 160, 'Civic Hazard'),
+      detectedCategory: clampBoundedString(report.analysis.detectedCategory, 1, 40, 'other'),
+      hazardTitle: clampBoundedString(
+        report.analysis.hazardTitle ?? report.title,
+        1,
+        160,
+        'Civic Hazard'
+      ),
       severity: report.analysis.severity,
       confidencePercent: Math.max(0, Math.min(100, Math.round(report.analysis.confidencePercent))),
-      summary: clampString(report.analysis.summary, 600, 'Visual inspection completed.'),
+      summary: clampBoundedString(
+        report.analysis.summary,
+        1,
+        600,
+        'Visual inspection completed.'
+      ),
       physicalObservations:
         observations.length > 0 ? observations : ['Street hazard documented by citizen.'],
       publicSafetyRisks:
         risks.length > 0 ? risks : ['Verify commuter safety during ward inspection.'],
-      recommendedDepartment: clampString(
+      recommendedDepartment: clampBoundedString(
         report.analysis.recommendedDepartment,
+        1,
         200,
         'Municipal Engineering Wing'
       ),
-      recommendedActionWindow: clampString(
+      recommendedActionWindow: clampBoundedString(
         report.analysis.recommendedActionWindow,
+        1,
         200,
         'Inspect within 24 hours'
       ),

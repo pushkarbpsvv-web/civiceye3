@@ -27,6 +27,7 @@ import {
   isValidLongitude,
   parseCoordinatesInput,
 } from './lib/location';
+import { resolveSignedInUserName } from './lib/userDisplay';
 import type {
   AIAnalysisResult,
   HazardCategory,
@@ -133,8 +134,9 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Real-time Firestore listener for public hazard reports
+  // Real-time Firestore listener for public hazard reports (attached once auth state is ready)
   useEffect(() => {
+    if (authLoading) return;
     const unsubscribe = subscribeToPublicHazards(
       (reports) => {
         setFirestoreHazards(reports);
@@ -144,7 +146,7 @@ export default function App() {
       }
     );
     return () => unsubscribe();
-  }, []);
+  }, [authLoading, user?.uid]);
 
   // Hydrate any session-submitted reports from our Express backend
   useEffect(() => {
@@ -165,15 +167,51 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const [isSigningIn, setIsSigningIn] = useState(false);
+
   const handleSignIn = async () => {
+    if (isSigningIn) return;
     setAppNotice(null);
+    setIsSigningIn(true);
     try {
       await signInWithPopup(auth, googleAuthProvider);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Google Sign-In did not complete.';
-      if (!message.includes('popup-closed-by-user')) {
-        setAppNotice('Unable to complete Google Sign-In. Please check popup permissions and try again.');
+      const authErr = err as { code?: string; message?: string };
+      const code = authErr?.code || '';
+      const message = authErr?.message || 'Google Sign-In did not complete.';
+      console.error('Google Sign-In error:', code || message, err);
+
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        message.includes('popup-closed-by-user')
+      ) {
+        return;
       }
+
+      if (code === 'auth/popup-blocked') {
+        setAppNotice(
+          'Your browser blocked the Google Sign-In popup. Please allow popups for this site and try again.'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setAppNotice(
+          'This preview domain is not yet authorized in Firebase Authentication. Reload the app or check authorized domains in Firebase Console.'
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAppNotice(
+          'Google Sign-In is not enabled in the linked Firebase project. Enable the Google provider in Firebase Console > Authentication.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAppNotice(
+          'Network error while connecting to Google Sign-In. Please check your connection and try again.'
+        );
+      } else {
+        setAppNotice(
+          `Unable to complete Google Sign-In${code ? ` (${code})` : ''}. Please allow popups and try again.`
+        );
+      }
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
@@ -270,7 +308,7 @@ export default function App() {
       lng,
       imageUrl: draft.imageUrl,
       reportedAt: `Today · ${nowLabel}`,
-      reporterName: user?.displayName || 'Concerned Citizen',
+      reporterName: resolveSignedInUserName(user) || 'Concerned Citizen',
       reporterUid: user?.uid,
       isPublic: true,
       citizenNotes: draft.citizenNotes,
@@ -435,6 +473,7 @@ export default function App() {
               report={activeReport}
               isAlreadyPinned={isActiveReportPinned}
               user={user}
+              authLoading={authLoading}
               onSignIn={() => void handleSignIn()}
               onPinToMap={handlePinToMap}
               onNavigate={navigateTo}

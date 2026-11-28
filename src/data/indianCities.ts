@@ -310,7 +310,7 @@ for (const entry of INDIAN_CITY_DIRECTORY) {
   CITY_LOOKUP_MAP.set(entry.name.toLowerCase(), entry);
 }
 
-const CITY_ALIAS_MAP: Record<string, string> = {
+export const CITY_ALIAS_MAP: Record<string, string> = {
   bangalore: 'Bengaluru',
   'bengaluru urban': 'Bengaluru',
   bombay: 'Mumbai',
